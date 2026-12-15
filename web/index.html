@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hey-listen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='9' y='3' width='6' height='12' rx='3' fill='%23257de0'/><path d='M5 11a7 7 0 0 0 14 0M12 18v3' stroke='%23257de0' stroke-width='2' fill='none' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">hey-listen</div>
+    <nav>
+      <a href="#home" data-page="home">Home</a>
+      <a href="#history" data-page="history">History</a>
+      <a href="#dictionary" data-page="dictionary">Dictionary</a>
+      <a href="#settings" data-page="settings">Settings</a>
+    </nav>
+    <div class="status" id="status" role="status" aria-live="polite">
+      <span class="dot"></span><span class="label">Connecting…</span>
+    </div>
+  </aside>
+
+  <main>
+    <section id="page-home" class="page">
+      <header class="page-head">
+        <h1>Home</h1>
+        <p class="sub" id="hint"></p>
+      </header>
+      <div class="error-banner" id="error-banner" hidden></div>
+      <div class="tiles" id="tiles"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Words per day</h2>
+            <p class="sub">Last 30 days</p>
+          </div>
+          <button class="link" id="chart-toggle" aria-pressed="false">View as table</button>
+        </div>
+        <div class="chart" id="chart"></div>
+        <div class="chart-table" id="chart-table" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Recent</h2><a class="link" href="#history">See all</a></div>
+        <ul class="entries" id="recent"></ul>
+      </div>
+    </section>
+
+    <section id="page-history" class="page" hidden>
+      <header class="page-head">
+        <h1>History</h1>
+        <p class="sub" id="history-count"></p>
+      </header>
+      <input type="search" id="history-search" class="search" placeholder="Search dictations" aria-label="Search dictations">
+      <ul class="entries card" id="history-list"></ul>
+      <button class="secondary" id="history-more" hidden>Load more</button>
+    </section>
+
+    <section id="page-dictionary" class="page" hidden>
+      <header class="page-head">
+        <h1>Dictionary</h1>
+        <p class="sub">Names, jargon and product names Whisper should spell your way. Changes apply to the next dictation.</p>
+      </header>
+      <form class="add-word" id="add-word">
+        <input type="text" id="new-word" placeholder="Add a word or phrase" aria-label="New word" autocomplete="off">
+        <button type="submit">Add</button>
+      </form>
+      <ul class="chips" id="vocab"></ul>
+      <p class="empty" id="vocab-empty" hidden>No words yet.</p>
+    </section>
+
+    <section id="page-settings" class="page" hidden>
+      <header class="page-head">
+        <h1>Settings</h1>
+        <p class="sub">Saved to <code>~/.config/hey-listen/config.toml</code> and applied immediately. <span id="save-state" class="save-state"></span></p>
+      </header>
+      <form id="settings" class="settings">
+        <fieldset class="card">
+          <legend>Dictation</legend>
+          <label class="row"><span><b>Hotkey</b><small>Key name, like <code>KEY_RIGHTCTRL</code>. Find names with <code>hey-listen list-keys</code>.</small></span>
+            <input name="hotkey" type="text" spellcheck="false"></label>
+          <label class="row"><span><b>Minimum hold</b><small>Seconds. Shorter presses are ignored as taps.</small></span>
+            <input name="min_duration" type="number" step="0.05" min="0.05" max="5"></label>
+          <label class="row"><span><b>Sounds</b><small>Chime when recording starts and stops.</small></span>
+            <input name="sounds" type="checkbox" role="switch"></label>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>Transcription</legend>
+          <label class="row"><span><b>Whisper model</b><small>Changing this reloads the model (a few seconds).</small></span>
+            <select name="model">
+              <option value="large-v3-turbo">large-v3-turbo (default)</option>
+              <option value="large-v3">large-v3 (most accurate, slower)</option>
+              <option value="medium">medium</option>
+              <option value="small">small</option>
+              <option value="base">base</option>
+            </select></label>
+          <label class="row"><span><b>Language</b><small>Code like <code>en</code>, or empty to auto-detect.</small></span>
+            <input name="language" type="text" spellcheck="false"></label>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>AI cleanup</legend>
+          <label class="row"><span><b>Clean up transcripts</b><small>Removes filler words and applies "no wait, I meant…" corrections, using a local Ollama model.</small></span>
+            <input name="cleanup_enabled" type="checkbox" role="switch"></label>
+          <p class="note" id="ollama-note" hidden></p>
+          <label class="row"><span><b>Ollama model</b></span>
+            <input name="cleanup_model" type="text" spellcheck="false"></label>
+          <label class="row"><span><b>Ollama URL</b></span>
+            <input name="ollama_url" type="url" spellcheck="false"></label>
+        </fieldset>
+
+        <fieldset class="card">
+          <legend>Output</legend>
+          <label class="row"><span><b>Paste key</b><small>Sent after copying. <code>shift+insert</code> works in terminals too.</small></span>
+            <input name="paste_key" type="text" spellcheck="false"></label>
+          <label class="row"><span><b>Add trailing space</b></span>
+            <input name="append_space" type="checkbox" role="switch"></label>
+          <label class="row"><span><b>Restore clipboard</b><small>Put your previous clipboard text back after pasting.</small></span>
+            <input name="restore_clipboard" type="checkbox" role="switch"></label>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

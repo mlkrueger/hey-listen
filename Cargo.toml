@@ -1,0 +1,47 @@
+[package]
+name = "hey-listen"
+version = "0.1.0"
+edition = "2024"
+description = "Local hold-to-talk dictation"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+crossbeam-channel = "0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml_edit = { version = "0.25", features = ["serde"] }
+jiff = "1"
+ureq = { version = "3.6", features = ["json"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+directories = "6"
+cpal = "0.18"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+rust-embed = "8.14"
+mime_guess = "2"
+hound = "3.5"
+
+# Speech-to-text: whisper.cpp. The GPU backend is picked per OS.
+[target.'cfg(target_os = "linux")'.dependencies]
+whisper-rs = { version = "0.16", features = ["vulkan"] }
+evdev = "0.13"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+
+[features]
+# Linux alternative to Vulkan: build with `--features cuda` (needs the CUDA toolkit
+# at build time and libcublas at run time).
+cuda = ["whisper-rs/cuda"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# whisper.cpp is C++; optimize it even in debug builds, or dev runs are unusably slow.
+[profile.dev.package."*"]
+opt-level = 3

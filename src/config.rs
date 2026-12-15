@@ -1,0 +1,343 @@
+//! User configuration. Same file and keys as the Python version, so both can share it:
+//! Linux `~/.config/hey-listen/config.toml`, macOS `~/Library/Application Support/hey-listen/config.toml`.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use toml_edit::{DocumentMut, Item, Table, value};
+
+pub const DEFAULT_CONFIG: &str = r#"# hey-listen configuration
+
+# Key to hold while speaking. Double-tap it for hands-free mode
+# (tap once more to stop). Find names with: hey-listen list-keys
+hotkey = "KEY_RIGHTCTRL"
+
+# Recordings shorter than this are ignored (accidental taps).
+min_duration = 0.35
+
+[whisper]
+model = "large-v3-turbo"   # tiny, base, small, medium, large-v3, large-v3-turbo
+device = "cuda"            # GPU (Vulkan/Metal) for anything but "cpu"
+compute_type = "int8"      # float16 = full-size model; int8 = q8_0 (same quality, half the size)
+language = "en"            # "" to auto-detect
+# Words Whisper tends to get wrong: names, jargon, product names.
+vocabulary = []
+
+[cleanup]
+# LLM pass to strip filler words, fix punctuation and apply self-corrections.
+enabled = false
+ollama_url = "http://localhost:11434"
+model = "qwen2.5:7b-instruct"
+timeout = 8.0
+
+[output]
+# Paste key sent after copying. shift+insert works in terminals and GUI apps.
+paste_key = "shift+insert"
+append_space = true
+restore_clipboard = true
+
+[sounds]
+enabled = true
+
+[ui]
+# Local dashboard at http://127.0.0.1:<port>
+enabled = true
+port = 7777
+"#;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub hotkey: String,
+    pub min_duration: f64,
+    pub whisper: WhisperConfig,
+    pub cleanup: CleanupConfig,
+    pub output: OutputConfig,
+    pub sounds: SoundsConfig,
+    pub ui: UiConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct WhisperConfig {
+    pub model: String,
+    pub device: String,
+    pub compute_type: String,
+    pub language: String,
+    pub vocabulary: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct CleanupConfig {
+    pub enabled: bool,
+    pub ollama_url: String,
+    pub model: String,
+    pub timeout: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct OutputConfig {
+    pub paste_key: String,
+    pub append_space: bool,
+    pub restore_clipboard: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SoundsConfig {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            hotkey: "KEY_RIGHTCTRL".into(),
+            min_duration: 0.35,
+            whisper: WhisperConfig::default(),
+            cleanup: CleanupConfig::default(),
+            output: OutputConfig::default(),
+            sounds: SoundsConfig::default(),
+            ui: UiConfig::default(),
+        }
+    }
+}
+
+impl Default for WhisperConfig {
+    fn default() -> Self {
+        Self {
+            model: "large-v3-turbo".into(),
+            device: "cuda".into(),
+            compute_type: "int8".into(),
+            language: "en".into(),
+            vocabulary: vec![],
+        }
+    }
+}
+
+impl Default for CleanupConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            ollama_url: "http://localhost:11434".into(),
+            model: "qwen2.5:7b-instruct".into(),
+            timeout: 8.0,
+        }
+    }
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            paste_key: "shift+insert".into(),
+            append_space: true,
+            restore_clipboard: true,
+        }
+    }
+}
+
+impl Default for SoundsConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            port: 7777,
+        }
+    }
+}
+
+impl WhisperConfig {
+    pub fn use_gpu(&self) -> bool {
+        self.device != "cpu"
+    }
+
+    /// GGML file name for this model + compute type, e.g. `ggml-large-v3-turbo-q8_0.bin`.
+    pub fn model_file(&self) -> Result<String> {
+        const MODELS: &[&str] = &[
+            "tiny",
+            "tiny.en",
+            "base",
+            "base.en",
+            "small",
+            "small.en",
+            "medium",
+            "medium.en",
+            "large-v1",
+            "large-v2",
+            "large-v3",
+            "large-v3-turbo",
+        ];
+        if !MODELS.contains(&self.model.as_str()) {
+            bail!(
+                "unknown whisper model {:?}; choose one of: {}",
+                self.model,
+                MODELS.join(", ")
+            );
+        }
+        // compute_type keeps the Python version's values working.
+        let suffix = match self.compute_type.as_str() {
+            "float16" | "f16" | "float32" | "bfloat16" => "",
+            "int8" | "int8_float16" | "int8_float32" | "int8_bfloat16" | "q8_0" => "-q8_0",
+            "q5_0" | "q5_1" => "-q5_0",
+            other => bail!("unknown compute_type {other:?}; use float16, int8 or q5_0"),
+        };
+        Ok(format!("ggml-{}{suffix}.bin", self.model))
+    }
+}
+
+pub struct Paths {
+    pub config_file: PathBuf,
+    pub data_dir: PathBuf,
+}
+
+impl Paths {
+    pub fn detect() -> Result<Self> {
+        let dirs = directories::ProjectDirs::from("", "", "hey-listen")
+            .context("could not determine home directory")?;
+        Ok(Self {
+            config_file: dirs.config_dir().join("config.toml"),
+            data_dir: dirs.data_dir().to_path_buf(),
+        })
+    }
+
+    pub fn models_dir(&self) -> PathBuf {
+        self.data_dir.join("models")
+    }
+
+    pub fn history_file(&self) -> PathBuf {
+        self.data_dir.join("history.jsonl")
+    }
+}
+
+pub fn load(path: &Path) -> Result<Config> {
+    if !path.exists() {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(path, DEFAULT_CONFIG)?;
+    }
+    let text = std::fs::read_to_string(path)?;
+    toml_edit::de::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// Write `cfg` back to the file, keeping the user's comments and layout.
+pub fn save(cfg: &Config, path: &Path) -> Result<()> {
+    let text = if path.exists() {
+        std::fs::read_to_string(path)?
+    } else {
+        DEFAULT_CONFIG.into()
+    };
+    let mut doc: DocumentMut = text
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))?;
+    let fresh: DocumentMut = toml_edit::ser::to_string(cfg)?.parse()?;
+    merge(doc.as_table_mut(), fresh.as_table());
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string())?;
+    std::fs::rename(tmp, path)?;
+    Ok(())
+}
+
+/// Copy values from `src` into `dst`, changing only values that differ so comments
+/// and formatting on untouched lines survive.
+fn merge(dst: &mut Table, src: &Table) {
+    for (key, item) in src.iter() {
+        // The serializer writes nested structs as inline tables; treat them as sections.
+        let section = match item {
+            Item::Table(t) => Some(t.clone()),
+            Item::Value(toml_edit::Value::InlineTable(t)) => Some(t.clone().into_table()),
+            _ => None,
+        };
+        if let Some(sub) = section {
+            if !matches!(dst.get(key), Some(Item::Table(_))) {
+                dst.insert(key, Item::Table(Table::new()));
+            }
+            if let Some(Item::Table(d)) = dst.get_mut(key) {
+                merge(d, &sub);
+            }
+            continue;
+        }
+        if let Item::Value(v) = item {
+            match dst.get_mut(key).and_then(Item::as_value_mut) {
+                // Replace only the value: comments above the key live on the key, and
+                // the trailing "# comment" lives in the value's decor, which we copy.
+                Some(existing) if existing.to_string().trim() != v.to_string().trim() => {
+                    let decor = existing.decor().clone();
+                    *existing = v.clone();
+                    *existing.decor_mut() = decor;
+                }
+                Some(_) => {}
+                None => {
+                    dst.insert(key, value(v.clone()));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_parses_to_defaults() {
+        let cfg: Config = toml_edit::de::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(cfg, Config::default());
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        assert!(toml_edit::de::from_str::<Config>("bogus = 1").is_err());
+    }
+
+    #[test]
+    fn python_era_config_still_loads() {
+        let cfg: Config = toml_edit::de::from_str(
+            "hotkey = \"KEY_RIGHTCTRL\"\n[whisper]\ncompute_type = \"float16\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.whisper.model_file().unwrap(), "ggml-large-v3-turbo.bin");
+        assert_eq!(cfg.ui, UiConfig::default());
+    }
+
+    #[test]
+    fn model_file_mapping() {
+        let mut w = WhisperConfig::default();
+        assert_eq!(w.model_file().unwrap(), "ggml-large-v3-turbo-q8_0.bin");
+        w.model = "small".into();
+        w.compute_type = "q5_0".into();
+        assert_eq!(w.model_file().unwrap(), "ggml-small-q5_0.bin");
+        w.model = "nope".into();
+        assert!(w.model_file().is_err());
+    }
+
+    #[test]
+    fn save_preserves_comments() {
+        let dir = std::env::temp_dir().join(format!("hl-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, DEFAULT_CONFIG).unwrap();
+        let mut cfg = load(&path).unwrap();
+        cfg.cleanup.enabled = true;
+        cfg.whisper.vocabulary = vec!["Bazzite".into()];
+        save(&cfg, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# LLM pass to strip filler words"), "{text}");
+        assert!(text.contains("# tiny, base, small"), "{text}");
+        assert!(text.contains("vocabulary = [\"Bazzite\"]"));
+        assert_eq!(load(&path).unwrap(), cfg);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
