@@ -12,7 +12,7 @@ pub use linux::{KeySource, list_keys, parse_key as validate_key_name};
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{KeySource, list_keys, validate_key_name};
+pub use macos::{HOTKEYS, KeySource, has_permission, list_keys, validate_key_name};
 
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,24 @@ impl HoldToTalk {
         }
     }
 
+    /// How long hands-free mode has been on, if it is.
+    pub fn locked_for(&self, now: Instant) -> Option<Duration> {
+        (self.state == State::Locked).then(|| now.duration_since(self.pressed_at))
+    }
+
+    /// End whatever recording is in progress and transcribe it, without a key press
+    /// (the hands-free timeout, or "Stop" in the menu).
+    pub fn finish_now(&mut self) -> Vec<Action> {
+        match self.state {
+            State::Idle => vec![],
+            State::Holding | State::Locked => {
+                self.state = State::Idle;
+                self.chord = true; // if the key is still held, its release does nothing
+                vec![Action::Finish]
+            }
+        }
+    }
+
     fn hotkey_down(&mut self, now: Instant) -> Vec<Action> {
         match self.state {
             State::Locked => {
@@ -88,6 +106,7 @@ impl HoldToTalk {
                 {
                     self.state = State::Locked;
                     self.last_tap = None;
+                    self.pressed_at = now;
                     vec![Action::Start, Action::Lock]
                 } else {
                     self.state = State::Holding;
@@ -184,6 +203,21 @@ mod tests {
         assert_eq!(h.handle(DOWN, t + ms(5000)), vec![Finish]);
         assert_eq!(h.handle(UP, t + ms(5050)), vec![]);
         assert_eq!(h.state(), State::Idle);
+    }
+
+    #[test]
+    fn finish_now_ends_hands_free() {
+        let t = Instant::now();
+        let mut h = HoldToTalk::new(ms(350));
+        assert_eq!(h.finish_now(), vec![]);
+        h.handle(DOWN, t);
+        h.handle(UP, t + ms(80));
+        h.handle(DOWN, t + ms(250));
+        h.handle(UP, t + ms(300));
+        assert_eq!(h.locked_for(t + ms(1250)), Some(ms(1000)));
+        assert_eq!(h.finish_now(), vec![Finish]);
+        assert_eq!(h.state(), State::Idle);
+        assert_eq!(h.locked_for(t + ms(2000)), None);
     }
 
     #[test]

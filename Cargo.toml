@@ -30,6 +30,10 @@ whisper-rs = { version = "0.16", features = ["vulkan"] }
 evdev = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+arboard = { version = "3.7.0", default-features = false }
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
 whisper-rs = { version = "0.16", features = ["metal"] }
 
 [features]

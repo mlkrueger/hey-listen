@@ -2,10 +2,45 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
 
 pub const VAD_FILE: &str = "ggml-silero-v6.2.0.bin";
+
+/// A model download in progress, for the apps to show.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Download {
+    pub file: String,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+static DOWNLOAD: Mutex<Option<Download>> = Mutex::new(None);
+
+/// The download running right now, if any.
+pub fn current_download() -> Option<Download> {
+    DOWNLOAD.lock().unwrap().clone()
+}
+
+/// Clears the progress record when the download ends, however it ends.
+struct Progress;
+
+impl Progress {
+    fn set(file: &str, done: u64, total: Option<u64>) {
+        *DOWNLOAD.lock().unwrap() = Some(Download {
+            file: file.to_owned(),
+            done,
+            total,
+        });
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        *DOWNLOAD.lock().unwrap() = None;
+    }
+}
 
 fn url_for(file: &str) -> String {
     if file == VAD_FILE {
@@ -36,6 +71,12 @@ fn download(url: &str, dest: &Path) -> Result<()> {
         .get("content-length")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok());
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let _progress = Progress;
+    Progress::set(&name, 0, total);
     let part = dest.with_extension("part");
     let mut out = std::fs::File::create(&part)?;
     let mut reader = resp.body_mut().with_config().limit(u64::MAX).reader();
@@ -48,6 +89,7 @@ fn download(url: &str, dest: &Path) -> Result<()> {
         }
         out.write_all(&buf[..n])?;
         done += n as u64;
+        Progress::set(&name, done, total);
         if let Some(t) = total {
             let pct = done * 100 / t.max(1);
             if pct >= next_report {

@@ -1,14 +1,6 @@
-mod app;
-mod audio;
-mod cleanup;
-mod config;
-mod doctor;
-mod history;
-mod hotkey;
-mod models;
-mod output;
-mod server;
-mod transcribe;
+use hey_listen::{app, config, doctor, hotkey, models, server, transcribe};
+#[cfg(target_os = "macos")]
+use hey_listen::indicator;
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -49,6 +41,9 @@ enum Command {
         /// Repeat each file this many times and report the average.
         #[arg(long, default_value_t = 1)]
         repeat: u32,
+        /// Beam size for decoding (1 is fastest).
+        #[arg(long)]
+        beam: Option<i32>,
     },
     /// Print the name of each key you press, to choose a hotkey.
     ListKeys,
@@ -84,6 +79,24 @@ fn main() -> Result<()> {
             if ui.enabled {
                 server::spawn(app.clone(), ui.port)?;
             }
+            #[cfg(target_os = "macos")]
+            if ui.indicator {
+                // AppKit needs the main thread, so the pipeline runs beside it.
+                let pipeline = app.clone();
+                std::thread::Builder::new()
+                    .name("pipeline".into())
+                    .spawn(move || {
+                        let code = match pipeline.run() {
+                            Ok(()) => 0,
+                            Err(e) => {
+                                tracing::error!("{e:#}");
+                                1
+                            }
+                        };
+                        std::process::exit(code);
+                    })?;
+                indicator::run(app);
+            }
             app.run()?;
         }
         Command::Transcribe {
@@ -91,6 +104,7 @@ fn main() -> Result<()> {
             model,
             cpu,
             repeat,
+            beam,
         } => {
             let mut cfg = config::load(&paths.config_file)?;
             if cpu {
@@ -107,6 +121,9 @@ fn main() -> Result<()> {
                 })?,
                 None => app::load_whisper(&paths, &cfg)?,
             };
+            if let Some(b) = beam {
+                w.set_beam_size(b);
+            }
             for f in files {
                 let audio = transcribe::load_wav(&f)?;
                 let secs = audio.len() as f32 / SAMPLE_RATE as f32;

@@ -4,8 +4,8 @@ Local hold-to-talk dictation. Hold a key, speak, release: the text is transcribe
 on your GPU with whisper.cpp and pasted into the focused app. A port of the Python
 prototype in `~/dev/hey-listen` to a single binary that will build on Linux and macOS.
 
-**Status:** Linux core is working (hotkey, recording, transcription, cleanup, paste,
-history, dashboard). macOS compiles to stubs for the hotkey and paste. See
+**Status:** the core works on Linux and macOS (hotkey, recording, transcription, cleanup,
+paste, history, dashboard). macOS still runs as a bare binary from a terminal; see
 [Mac development](#mac-development).
 
 ## Use
@@ -18,8 +18,11 @@ hey-listen list-keys  # print key names, to choose a hotkey
 hey-listen transcribe clip.wav --repeat 5   # benchmark
 ```
 
-- **Hold Right Ctrl** to dictate. Pressing another key while holding cancels.
+- **Hold Right Ctrl** (Linux) or **Right Option** (macOS) to dictate. Pressing another key while holding cancels.
 - **Double-tap** for hands-free mode; tap again to finish.
+  It also finishes by itself after 30 s without speech (`[hands_free]` in the config).
+- On macOS a menu bar icon shows the state, and a pill at the bottom of the screen
+  appears while recording or transcribing. The menu has "Stop Recording".
 - Dashboard at <http://127.0.0.1:7777>.
 
 Config, history and models use the same files as the Python version, so the two
@@ -75,6 +78,9 @@ testing, so it isn't needed on this machine.
 | `src/hotkey/mod.rs` | Hold / tap / chord / double-tap state machine (shared, unit-tested) |
 | `src/hotkey/linux.rs`, `macos.rs` | Per-OS key sources |
 | `src/output/linux.rs`, `macos.rs` | Per-OS paste (`Paster` trait) |
+| `src/indicator/macos.rs` | Menu bar icon and on-screen recording pill for the command-line daemon (AppKit) |
+| `src/ffi.rs` | C interface (JSON requests) that the macOS app calls |
+| `macos/` | The macOS app: SwiftUI windows, menu bar icon and pill around the Rust core |
 | `src/audio.rs` | Mic capture and chimes (cpal) |
 | `src/transcribe.rs` | whisper.cpp via whisper-rs; `Transcriber` trait; VAD gate |
 | `src/cleanup.rs` | Optional Ollama cleanup |
@@ -84,17 +90,51 @@ testing, so it isn't needed on this machine.
 
 ## Mac development
 
-`cargo build --release` on an Apple Silicon Mac builds whisper.cpp with Metal. Install
-the Xcode command line tools and cmake (`brew install cmake`). What's left, with the
-details in `~/dev/hey-listen/docs/rust-port-plan.md` §5:
+Building needs the Xcode command line tools and cmake. cmake is only a build tool
+(whisper.cpp is linked into the binary), and it doesn't have to be installed:
 
-1. `src/hotkey/macos.rs`: listen-only CGEventTap (Input Monitoring permission), mapping
-   `KEY_FN`, `KEY_RIGHTALT`, etc. to macOS keycodes. Send `KeyInput` the same way
-   `linux.rs` does; the state machine is shared.
-2. `src/output/macos.rs`: `arboard` for the pasteboard plus Cmd+V `CGEvent`s
-   (Accessibility permission).
-3. Config defaults by hardware (chip and memory), a `.app` bundle with
-   `NSMicrophoneUsageDescription`, a menu bar icon, a login item, and `doctor` checks
-   for the three permissions.
+```sh
+CMAKE=$(uvx --from cmake which cmake) cargo build --release
+```
 
-This hasn't been compiled on a Mac yet, so expect some small fixes on the first build.
+- Hotkey (`src/hotkey/macos.rs`): a listen-only CGEventTap. Needs **Input Monitoring**.
+  Keys: `KEY_RIGHTALT` (Right Option, the default), `KEY_FN`, `KEY_RIGHTMETA`, `KEY_RIGHTCTRL`.
+  For `KEY_FN`, set System Settings > Keyboard > "Press 🌐 key to" to "Do Nothing".
+- Paste (`src/output/macos.rs`): pasteboard + synthetic Cmd+V. Needs **Accessibility**.
+- Recording needs **Microphone**.
+
+Run from a terminal, macOS grants all three to the terminal app. `hey-listen doctor`
+checks them.
+
+### The app
+
+`macos/` is a native app (SwiftUI) around the same core, which it links as a static
+library and calls through `src/ffi.rs`. It has the main window (Home, History,
+Dictionary), a Settings window, the menu bar icon, the recording pill and a first-run
+checklist for the three permissions and the model download. It does not serve the
+web dashboard.
+
+```sh
+macos/build-app.sh                  # builds macos/build/hey-listen.app
+open macos/build/hey-listen.app
+```
+
+The script needs Xcode (for `swift build`), and borrows cmake through `uvx` when none
+is installed. The permissions belong to the app, not the terminal, and macOS ties
+them to the signature:
+
+- With no identity the app is signed ad hoc, and every rebuild loses the permissions.
+- Put a certificate's name or SHA-1 (from `security find-identity -p codesigning`)
+  in `macos/.signing`, or pass `SIGN_IDENTITY=…`. Any certificate, even a
+  self-signed one, keeps the permissions across rebuilds.
+- Giving the app to other people needs a Developer ID certificate and notarization.
+  Choose the bundle ID (`BUNDLE_ID`, default `com.hey-listen.app`) before then:
+  changing it later resets everyone's permissions.
+
+Run the app or the daemon, not both: each would hear the hotkey and paste.
+Logs: `~/Library/Logs/hey-listen/hey-listen.log`.
+
+Still to do: notarized `.dmg` and updates (Sparkle), a login item, model defaults
+chosen by chip and memory, an Intel/universal build, and on Linux a native window
+(GTK4 with libadwaita) and a recording indicator (GNOME has no tray and no overlay
+windows on Wayland, so a small Shell extension).

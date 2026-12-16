@@ -14,7 +14,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, KeyCode, KeyEvent};
 
-use super::{Paster, prepare};
+use super::{Inserted, Paster, prepare};
 use crate::config::OutputConfig;
 
 /// The hotkey listener skips devices whose name contains "hey-listen".
@@ -83,9 +83,9 @@ impl LinuxPaster {
 }
 
 impl Paster for LinuxPaster {
-    fn insert(&mut self, text: &str) -> Result<()> {
+    fn insert(&mut self, text: &str) -> Result<Inserted> {
         if text.is_empty() {
-            return Ok(());
+            return Ok(Inserted::Pasted);
         }
         let text = prepare(text, &self.cfg);
         let previous = if self.cfg.restore_clipboard {
@@ -111,7 +111,7 @@ impl Paster for LinuxPaster {
                 }
             });
         }
-        Ok(())
+        Ok(Inserted::Pasted)
     }
 
     fn reconfigure(&mut self, cfg: &OutputConfig) -> Result<()> {

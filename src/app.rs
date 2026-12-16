@@ -14,7 +14,7 @@ use crate::config::{self, Config, Paths};
 use crate::history::History;
 use crate::hotkey::{self, Action, HoldToTalk, KeyInput, KeySource, State};
 use crate::models;
-use crate::output::{Paster, PlatformPaster};
+use crate::output::{Inserted, Paster, PlatformPaster};
 use crate::transcribe::{SAMPLE_RATE, Transcriber, Whisper, WhisperOptions};
 
 /// Settings as the dashboard sees them (same JSON as the Python version).
@@ -59,8 +59,42 @@ pub struct App {
     pending: AtomicUsize,
     loading: AtomicBool,
     last_text: Mutex<Option<String>>,
+    /// A dictation that was not pasted because no text field had focus, and when.
+    unpasted: Mutex<Option<(String, Instant)>>,
+    /// When the last recording turned out to hold no speech.
+    no_speech: Mutex<Option<Instant>>,
     last_error: Mutex<Option<String>>,
     reach: Mutex<Reachability>,
+    /// Goes up whenever the history changes, so a UI knows when to reload it.
+    revision: AtomicUsize,
+}
+
+/// How long the "click to copy" notice stays up.
+const UNPASTED_NOTICE: Duration = Duration::from_secs(12);
+/// How long the "no speech" notice stays up.
+const NO_SPEECH_NOTICE: Duration = Duration::from_millis(2500);
+
+/// Troubleshooting: with HEY_LISTEN_SAVE_AUDIO set to a folder, keep the latest
+/// recording there as `last.wav`, exactly as the transcriber received it.
+fn save_debug_audio(audio: &[f32]) {
+    let Some(dir) = std::env::var_os("HEY_LISTEN_SAVE_AUDIO") else {
+        return;
+    };
+    let path = std::path::Path::new(&dir).join("last.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: SAMPLE_RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let written = hound::WavWriter::create(&path, spec).and_then(|mut w| {
+        audio.iter().try_for_each(|s| w.write_sample(*s))?;
+        w.finalize()
+    });
+    match written {
+        Ok(()) => tracing::info!("saved the recording to {}", path.display()),
+        Err(e) => tracing::warn!("could not save the recording to {}: {e}", path.display()),
+    }
 }
 
 pub fn load_whisper(paths: &Paths, cfg: &Config) -> Result<Whisper> {
@@ -104,8 +138,11 @@ impl App {
             pending: AtomicUsize::new(0),
             loading: AtomicBool::new(false),
             last_text: Mutex::default(),
+            unpasted: Mutex::default(),
+            no_speech: Mutex::default(),
             last_error: Mutex::default(),
             reach: Mutex::default(),
+            revision: AtomicUsize::new(0),
         }))
     }
 
@@ -133,8 +170,13 @@ impl App {
             self.cfg.lock().unwrap().hotkey,
             self.paths.config_file.display()
         );
-        for input in rx {
-            self.on_key(input);
+        loop {
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(input) => self.on_key(input),
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+            }
+            self.check_hands_free();
         }
         Ok(())
     }
@@ -144,6 +186,114 @@ impl App {
             tracing::info!("hotkey {}", if down { "DOWN" } else { "UP" });
         }
         let actions = self.hold.lock().unwrap().handle(input, Instant::now());
+        self.apply(actions);
+    }
+
+    /// Finish a hands-free recording that has gone quiet or run too long.
+    fn check_hands_free(&self) {
+        let Some(locked_for) = self.hold.lock().unwrap().locked_for(Instant::now()) else {
+            return;
+        };
+        let limits = self.cfg.lock().unwrap().hands_free.clone();
+        let quiet = self.recorder.silent_for().min(locked_for).as_secs_f64();
+        let why = if limits.silence_timeout > 0.0 && quiet >= limits.silence_timeout {
+            format!("no speech for {quiet:.0}s")
+        } else if limits.max_duration > 0.0 && locked_for.as_secs_f64() >= limits.max_duration {
+            format!("reached max_duration ({:.0}s)", limits.max_duration)
+        } else {
+            return;
+        };
+        tracing::warn!("hands-free mode stopped automatically: {why}");
+        self.stop_recording();
+    }
+
+    /// End the recording in progress (if any) and transcribe it, as if the hotkey
+    /// had been used.
+    pub fn stop_recording(&self) {
+        let actions = self.hold.lock().unwrap().finish_now();
+        self.apply(actions);
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// One word for what the app is doing, for the dashboard and the indicators.
+    pub fn state_name(&self) -> &'static str {
+        let hold_state = self.hold.lock().unwrap().state();
+        if self.loading.load(Ordering::SeqCst) {
+            "loading"
+        } else if hold_state == State::Locked {
+            "locked"
+        } else if self.recorder.is_active() {
+            "recording"
+        } else if self.pending.load(Ordering::SeqCst) > 0 {
+            "processing"
+        } else {
+            "idle"
+        }
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Like `state_name`, plus "unpasted" while a dictation is waiting to be copied.
+    pub fn indicator_state(&self) -> &'static str {
+        match self.state_name() {
+            "idle" if self.unpasted().is_some() => "unpasted",
+            "idle"
+                if self
+                    .no_speech
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|at| at.elapsed() < NO_SPEECH_NOTICE) =>
+            {
+                "no_speech"
+            }
+            state => state,
+        }
+    }
+
+    /// The dictation that could not be pasted, for a short while after it was made.
+    fn unpasted(&self) -> Option<String> {
+        let mut slot = self.unpasted.lock().unwrap();
+        if slot.as_ref().is_some_and(|(_, at)| at.elapsed() > UNPASTED_NOTICE) {
+            *slot = None;
+        }
+        slot.as_ref().map(|(text, _)| text.clone())
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn take_unpasted(&self) -> Option<String> {
+        let text = self.unpasted();
+        *self.unpasted.lock().unwrap() = None;
+        text
+    }
+
+    pub fn revision(&self) -> usize {
+        self.revision.load(Ordering::SeqCst)
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error.lock().unwrap().clone()
+    }
+
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn last_text(&self) -> Option<String> {
+        self.last_text.lock().unwrap().clone()
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn hotkey(&self) -> String {
+        self.cfg.lock().unwrap().hotkey.clone()
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn dashboard_url(&self) -> Option<String> {
+        let ui = self.cfg.lock().unwrap().ui.clone();
+        ui.enabled.then(|| format!("http://127.0.0.1:{}", ui.port))
+    }
+
+    fn apply(&self, actions: Vec<Action>) {
         for action in actions {
             match action {
                 Action::Start => match self.recorder.start() {
@@ -196,9 +346,16 @@ impl App {
             let result = self.process(&audio).and_then(|text| {
                 if text.is_empty() {
                     tracing::info!("empty transcript, nothing to paste");
+                    *self.no_speech.lock().unwrap() = Some(Instant::now());
                     Ok(())
                 } else {
-                    self.paster.lock().unwrap().insert(&text)
+                    let inserted = self.paster.lock().unwrap().insert(&text)?;
+                    *self.unpasted.lock().unwrap() =
+                        (inserted == Inserted::NoTarget).then(|| (text, Instant::now()));
+                    if inserted == Inserted::NoTarget {
+                        self.chime(Chime::Error);
+                    }
+                    Ok(())
                 }
             });
             match result {
@@ -215,6 +372,7 @@ impl App {
 
     /// Transcribe (and optionally clean up) audio, record it in history, return the text.
     pub fn process(&self, audio: &[f32]) -> Result<String> {
+        save_debug_audio(audio);
         let t0 = Instant::now();
         let raw = self.transcriber.lock().unwrap().transcribe(audio)?;
         let t1 = Instant::now();
@@ -237,6 +395,7 @@ impl App {
                 .append(&raw, &text, secs)
                 .context("writing history")?;
             *self.last_text.lock().unwrap() = Some(text.clone());
+            self.revision.fetch_add(1, Ordering::SeqCst);
         }
         Ok(text)
     }
@@ -244,18 +403,7 @@ impl App {
     // ---- dashboard API ---------------------------------------------------
 
     pub fn status(&self) -> Status {
-        let hold_state = self.hold.lock().unwrap().state();
-        let state = if self.loading.load(Ordering::SeqCst) {
-            "loading"
-        } else if hold_state == State::Locked {
-            "locked"
-        } else if self.recorder.is_active() {
-            "recording"
-        } else if self.pending.load(Ordering::SeqCst) > 0 {
-            "processing"
-        } else {
-            "idle"
-        };
+        let state = self.state_name();
         let cfg = self.cfg.lock().unwrap().clone();
         let ollama_reachable = cfg
             .cleanup

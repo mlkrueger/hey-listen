@@ -207,9 +207,42 @@ fn platform_checks(r: &mut Report, cfg: &config::Config) {
 }
 
 #[cfg(target_os = "macos")]
-fn platform_checks(r: &mut Report, _cfg: &config::Config) {
-    r.warn(
-        "macos",
-        "permission checks (Input Monitoring, Accessibility, Microphone) are not implemented yet",
-    );
+fn platform_checks(r: &mut Report, cfg: &config::Config) {
+    // When run from a terminal, macOS grants these to the terminal app, not to us.
+    if crate::hotkey::has_permission() {
+        r.ok("input monitoring", "granted (reads the hotkey)");
+    } else {
+        r.fail(
+            "input monitoring",
+            "not granted. Fix: System Settings > Privacy & Security > Input Monitoring, \
+             enable hey-listen (or the terminal you run it from), then restart it. \
+             Open it with: open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'",
+        );
+    }
+    if crate::output::has_permission() {
+        r.ok("accessibility", "granted (sends the paste key)");
+    } else {
+        r.fail(
+            "accessibility",
+            "not granted. Fix: System Settings > Privacy & Security > Accessibility, \
+             enable hey-listen (or the terminal you run it from). \
+             Open it with: open 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'",
+        );
+    }
+    match crate::hotkey::validate_key_name(&cfg.hotkey) {
+        Ok(()) => r.ok("hotkey", &cfg.hotkey),
+        Err(e) => r.fail("hotkey", format!("{e:#}")),
+    }
+    match crate::output::parse_combo(&cfg.output.paste_key) {
+        Ok(_) => r.ok("paste key", &cfg.output.paste_key),
+        Err(e) => r.fail("paste key", format!("{e:#}")),
+    }
+    if cfg.output.check_focus && crate::output::has_permission() {
+        r.ok("focus now", crate::output::describe_focus());
+    }
+    if cfg.whisper.use_gpu() {
+        r.ok("gpu", "Metal");
+    } else {
+        r.ok("gpu", "disabled in config (device = \"cpu\")");
+    }
 }

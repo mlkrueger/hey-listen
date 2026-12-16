@@ -9,13 +9,24 @@ pub use linux::LinuxPaster as PlatformPaster;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::MacPaster as PlatformPaster;
+#[cfg(target_os = "macos")]
+pub use macos::{copy_to_clipboard, describe_focus, has_permission, parse_combo};
 
 use anyhow::Result;
 
 use crate::config::OutputConfig;
 
+/// What happened to a dictation handed to `Paster::insert`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inserted {
+    Pasted,
+    /// Nothing that takes text has keyboard focus, so nothing was pasted.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    NoTarget,
+}
+
 pub trait Paster: Send {
-    fn insert(&mut self, text: &str) -> Result<()>;
+    fn insert(&mut self, text: &str) -> Result<Inserted>;
     fn reconfigure(&mut self, cfg: &OutputConfig) -> Result<()>;
 }
 

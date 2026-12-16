@@ -100,6 +100,10 @@ impl Whisper {
         Ok(w)
     }
 
+    pub fn set_beam_size(&mut self, beam_size: i32) {
+        self.beam_size = beam_size.max(1);
+    }
+
     fn vad_params() -> WhisperVadParams {
         let mut vp = WhisperVadParams::new();
         vp.set_min_silence_duration(500);

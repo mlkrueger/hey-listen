@@ -4,7 +4,7 @@
 //! its own thread and is controlled through channels.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -25,18 +25,29 @@ enum RecCmd {
 pub struct Recorder {
     tx: Sender<RecCmd>,
     active: Arc<Mutex<bool>>,
+    /// When the input was last louder than `VOICE_RMS`.
+    last_voice: Arc<Mutex<Instant>>,
+}
+
+impl Default for Recorder {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Recorder {
     pub fn new() -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
+        let last_voice = Arc::new(Mutex::new(Instant::now()));
+        let voice = last_voice.clone();
         std::thread::Builder::new()
             .name("recorder".into())
-            .spawn(move || recorder_thread(rx))
+            .spawn(move || recorder_thread(rx, voice))
             .unwrap();
         Self {
             tx,
             active: Arc::default(),
+            last_voice,
         }
     }
 
@@ -48,8 +59,15 @@ impl Recorder {
         let (reply, done) = bounded(1);
         self.tx.send(RecCmd::Start(reply))?;
         done.recv()??;
+        *self.last_voice.lock().unwrap() = Instant::now();
         *self.active.lock().unwrap() = true;
         Ok(())
+    }
+
+    /// How long the input has been quiet (since the recording started, if it never
+    /// got loud). A plain level check: good enough to notice a forgotten recording.
+    pub fn silent_for(&self) -> Duration {
+        self.last_voice.lock().unwrap().elapsed()
     }
 
     pub fn stop(&self) -> Vec<f32> {
@@ -62,7 +80,7 @@ impl Recorder {
     }
 }
 
-fn recorder_thread(rx: Receiver<RecCmd>) {
+fn recorder_thread(rx: Receiver<RecCmd>, last_voice: Arc<Mutex<Instant>>) {
     let mut current: Option<Capture> = None;
     for cmd in rx {
         match cmd {
@@ -71,7 +89,7 @@ fn recorder_thread(rx: Receiver<RecCmd>) {
                     let _ = reply.send(Ok(()));
                     continue;
                 }
-                match open_input() {
+                match open_input(last_voice.clone()) {
                     Ok(c) => {
                         current = Some(c);
                         let _ = reply.send(Ok(()));
@@ -96,7 +114,10 @@ fn recorder_thread(rx: Receiver<RecCmd>) {
     }
 }
 
-fn open_input() -> Result<Capture> {
+/// Input blocks with an RMS level above this count as speech (about -40 dBFS).
+const VOICE_RMS: f32 = 0.01;
+
+fn open_input(last_voice: Arc<Mutex<Instant>>) -> Result<Capture> {
     let device = cpal::default_host()
         .default_input_device()
         .context("no default input device")?;
@@ -105,12 +126,44 @@ fn open_input() -> Result<Capture> {
         .context("reading input device config")?;
     let rate = config.sample_rate();
     let channels = config.channels() as usize;
+    tracing::info!(
+        "microphone: {}, {rate} Hz, {channels} ch, {:?}",
+        device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_else(|_| "unknown device".into()),
+        config.sample_format()
+    );
     let buf: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::with_capacity(rate as usize * 30)));
     let stream = match config.sample_format() {
-        SampleFormat::F32 => build_input::<f32>(&device, &config.into(), channels, buf.clone()),
-        SampleFormat::I16 => build_input::<i16>(&device, &config.into(), channels, buf.clone()),
-        SampleFormat::I32 => build_input::<i32>(&device, &config.into(), channels, buf.clone()),
-        SampleFormat::U16 => build_input::<u16>(&device, &config.into(), channels, buf.clone()),
+        SampleFormat::F32 => build_input::<f32>(
+            &device,
+            &config.into(),
+            channels,
+            buf.clone(),
+            last_voice,
+        ),
+        SampleFormat::I16 => build_input::<i16>(
+            &device,
+            &config.into(),
+            channels,
+            buf.clone(),
+            last_voice,
+        ),
+        SampleFormat::I32 => build_input::<i32>(
+            &device,
+            &config.into(),
+            channels,
+            buf.clone(),
+            last_voice,
+        ),
+        SampleFormat::U16 => build_input::<u16>(
+            &device,
+            &config.into(),
+            channels,
+            buf.clone(),
+            last_voice,
+        ),
         other => Err(anyhow!("unsupported input sample format {other:?}")),
     }?;
     stream.play().context("starting input stream")?;
@@ -122,6 +175,7 @@ fn build_input<T>(
     config: &cpal::StreamConfig,
     channels: usize,
     buf: Arc<Mutex<Vec<f32>>>,
+    last_voice: Arc<Mutex<Instant>>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample,
@@ -131,9 +185,16 @@ where
         *config,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
             let mut b = buf.lock().unwrap();
+            let (mut energy, mut frames) = (0.0f32, 0usize);
             for frame in data.chunks(channels) {
                 let sum: f32 = frame.iter().map(|s| f32::from_sample(*s)).sum();
-                b.push(sum / channels as f32);
+                let sample = sum / channels as f32;
+                energy += sample * sample;
+                frames += 1;
+                b.push(sample);
+            }
+            if frames > 0 && (energy / frames as f32).sqrt() > VOICE_RMS {
+                *last_voice.lock().unwrap() = Instant::now();
             }
         },
         |err| tracing::warn!("input stream error: {err}"),

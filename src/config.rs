@@ -7,14 +7,37 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table, value};
 
-pub const DEFAULT_CONFIG: &str = r#"# hey-listen configuration
+#[cfg(target_os = "macos")]
+pub const DEFAULT_HOTKEY: &str = "KEY_RIGHTALT"; // Right Option
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_HOTKEY: &str = "KEY_RIGHTCTRL";
+#[cfg(target_os = "macos")]
+pub const DEFAULT_PASTE_KEY: &str = "cmd+v";
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_PASTE_KEY: &str = "shift+insert";
+
+/// The config file written on first run, with this OS's hotkey and paste key.
+pub fn default_config() -> String {
+    DEFAULT_CONFIG_TEMPLATE
+        .replace("{hotkey}", DEFAULT_HOTKEY)
+        .replace("{paste_key}", DEFAULT_PASTE_KEY)
+}
+
+const DEFAULT_CONFIG_TEMPLATE: &str = r#"# hey-listen configuration
 
 # Key to hold while speaking. Double-tap it for hands-free mode
 # (tap once more to stop). Find names with: hey-listen list-keys
-hotkey = "KEY_RIGHTCTRL"
+hotkey = "{hotkey}"
 
 # Recordings shorter than this are ignored (accidental taps).
 min_duration = 0.35
+
+[hands_free]
+# Hands-free mode finishes by itself after this many seconds without speech, so a
+# recording started by accident does not run forever. 0 = never.
+silence_timeout = 30.0
+# ...and after this many seconds in total. 0 = no limit.
+max_duration = 600.0
 
 [whisper]
 model = "large-v3-turbo"   # tiny, base, small, medium, large-v3, large-v3-turbo
@@ -32,10 +55,14 @@ model = "qwen2.5:7b-instruct"
 timeout = 8.0
 
 [output]
-# Paste key sent after copying. shift+insert works in terminals and GUI apps.
-paste_key = "shift+insert"
+# Paste key sent after copying. On Linux, shift+insert works in terminals and GUI
+# apps; on macOS use cmd+v.
+paste_key = "{paste_key}"
 append_space = true
 restore_clipboard = true
+# macOS: if no text field has focus, do not paste; show a notice to click instead,
+# which copies the text.
+check_focus = true
 
 [sounds]
 enabled = true
@@ -44,6 +71,8 @@ enabled = true
 # Local dashboard at http://127.0.0.1:<port>
 enabled = true
 port = 7777
+# Menu bar icon and an on-screen marker while recording (macOS).
+indicator = true
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -51,11 +80,28 @@ port = 7777
 pub struct Config {
     pub hotkey: String,
     pub min_duration: f64,
+    pub hands_free: HandsFreeConfig,
     pub whisper: WhisperConfig,
     pub cleanup: CleanupConfig,
     pub output: OutputConfig,
     pub sounds: SoundsConfig,
     pub ui: UiConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct HandsFreeConfig {
+    pub silence_timeout: f64,
+    pub max_duration: f64,
+}
+
+impl Default for HandsFreeConfig {
+    fn default() -> Self {
+        Self {
+            silence_timeout: 30.0,
+            max_duration: 600.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -83,6 +129,7 @@ pub struct OutputConfig {
     pub paste_key: String,
     pub append_space: bool,
     pub restore_clipboard: bool,
+    pub check_focus: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -96,13 +143,15 @@ pub struct SoundsConfig {
 pub struct UiConfig {
     pub enabled: bool,
     pub port: u16,
+    pub indicator: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            hotkey: "KEY_RIGHTCTRL".into(),
+            hotkey: DEFAULT_HOTKEY.into(),
             min_duration: 0.35,
+            hands_free: HandsFreeConfig::default(),
             whisper: WhisperConfig::default(),
             cleanup: CleanupConfig::default(),
             output: OutputConfig::default(),
@@ -138,9 +187,10 @@ impl Default for CleanupConfig {
 impl Default for OutputConfig {
     fn default() -> Self {
         Self {
-            paste_key: "shift+insert".into(),
+            paste_key: DEFAULT_PASTE_KEY.into(),
             append_space: true,
             restore_clipboard: true,
+            check_focus: true,
         }
     }
 }
@@ -156,6 +206,7 @@ impl Default for UiConfig {
         Self {
             enabled: true,
             port: 7777,
+            indicator: true,
         }
     }
 }
@@ -226,7 +277,7 @@ impl Paths {
 pub fn load(path: &Path) -> Result<Config> {
     if !path.exists() {
         std::fs::create_dir_all(path.parent().unwrap())?;
-        std::fs::write(path, DEFAULT_CONFIG)?;
+        std::fs::write(path, default_config())?;
     }
     let text = std::fs::read_to_string(path)?;
     toml_edit::de::from_str(&text).with_context(|| format!("parsing {}", path.display()))
@@ -237,7 +288,7 @@ pub fn save(cfg: &Config, path: &Path) -> Result<()> {
     let text = if path.exists() {
         std::fs::read_to_string(path)?
     } else {
-        DEFAULT_CONFIG.into()
+        default_config()
     };
     let mut doc: DocumentMut = text
         .parse()
@@ -293,7 +344,7 @@ mod tests {
 
     #[test]
     fn default_config_parses_to_defaults() {
-        let cfg: Config = toml_edit::de::from_str(DEFAULT_CONFIG).unwrap();
+        let cfg: Config = toml_edit::de::from_str(&default_config()).unwrap();
         assert_eq!(cfg, Config::default());
     }
 
@@ -328,7 +379,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hl-cfg-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
-        std::fs::write(&path, DEFAULT_CONFIG).unwrap();
+        std::fs::write(&path, default_config()).unwrap();
         let mut cfg = load(&path).unwrap();
         cfg.cleanup.enabled = true;
         cfg.whisper.vocabulary = vec!["Bazzite".into()];
