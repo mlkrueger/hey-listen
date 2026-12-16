@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        # ALSA for audio capture; Vulkan headers and glslc for whisper.cpp's GPU backend.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libclang-dev libasound2-dev libvulkan-dev glslc
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: cargo test --release
+      - run: cargo clippy --release --all-targets -- -D warnings
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release
+      - run: cargo clippy --release --all-targets -- -D warnings
+      - name: Build the app (ad hoc signature)
+        run: macos/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hey-listen-macos-unsigned
+          path: macos/build/hey-listen.app
+          retention-days: 7

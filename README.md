@@ -134,6 +134,19 @@ them to the signature:
 Run the app or the daemon, not both: each would hear the hotkey and paste.
 Logs: `~/Library/Logs/hey-listen/hey-listen.log`.
 
+### Builds on GitHub
+
+- `.github/workflows/ci.yml` builds, tests and lints on Linux and macOS for every
+  push to `main` and every pull request, and builds the app (ad hoc signature).
+- `.github/workflows/release.yml` runs when a tag like `v0.2.0` is pushed (it must
+  match the version in `Cargo.toml`). It builds the `.dmg` (`macos/make-dmg.sh`)
+  and a Linux tarball and attaches them to a GitHub release.
+
+To sign release builds, add three repository secrets: `MACOS_CERT_P12` (the
+certificate and key exported as `.p12`, base64-encoded), `MACOS_CERT_PASSWORD`
+(the export password) and `MACOS_SIGN_IDENTITY` (the certificate's name). Without
+them the release is signed ad hoc, and updating it resets the permissions.
+
 Still to do: notarized `.dmg` and updates (Sparkle), a login item, model defaults
 chosen by chip and memory, an Intel/universal build, and on Linux a native window
 (GTK4 with libadwaita) and a recording indicator (GNOME has no tray and no overlay
