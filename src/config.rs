@@ -51,8 +51,19 @@ vocabulary = []
 [cleanup]
 # LLM pass to strip filler words, fix punctuation and apply self-corrections.
 enabled = false
+# "builtin" runs a small model inside hey-listen, downloaded the first time.
+# "ollama" asks an Ollama server instead.
+backend = "builtin"
+# How the cleaned text should read: "standard" keeps your wording, "professional"
+# writes it as you would at work, "casual" as you would in a chat.
+style = "standard"
+# For builtin: granite4-micro, gemma3-4b, ministral3-3b, llama3.2-3b (2 to 2.5 GB
+# each) or qwen2.5-1.5b (1 GB), or the path of any chat model in GGUF format.
+builtin_model = "granite4-micro"
+# For ollama: where it runs, and which of its models to use.
 ollama_url = "http://localhost:11434"
 model = "qwen2.5:7b-instruct"
+# Seconds to wait for the model before pasting the transcript as it is.
 timeout = 8.0
 
 [output]
@@ -119,9 +130,34 @@ pub struct WhisperConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct CleanupConfig {
     pub enabled: bool,
+    pub backend: CleanupBackend,
+    pub style: CleanupStyle,
+    /// For the built-in backend: a name from `cleanup::BUILTIN_MODELS` or a .gguf path.
+    pub builtin_model: String,
     pub ollama_url: String,
+    /// For Ollama: the model's name there.
     pub model: String,
     pub timeout: f64,
+}
+
+/// The tone of the cleaned text. The order is the order of the worked examples
+/// in `cleanup::EXAMPLES`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupStyle {
+    #[default]
+    Standard,
+    Professional,
+    Casual,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupBackend {
+    /// llama.cpp in the `hey-listen-llm` helper process.
+    #[default]
+    Builtin,
+    Ollama,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -178,6 +214,9 @@ impl Default for CleanupConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            backend: CleanupBackend::Builtin,
+            style: CleanupStyle::Standard,
+            builtin_model: "granite4-micro".into(),
             ollama_url: "http://localhost:11434".into(),
             model: "qwen2.5:7b-instruct".into(),
             timeout: 8.0,
@@ -281,7 +320,19 @@ pub fn load(path: &Path) -> Result<Config> {
         std::fs::write(path, default_config())?;
     }
     let text = std::fs::read_to_string(path)?;
-    toml_edit::de::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    let mut cfg: Config =
+        toml_edit::de::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    // A config from before the built-in model, with cleanup on, was using Ollama:
+    // keep it that way, and do not download a model nobody asked for.
+    let names_backend = text
+        .parse::<DocumentMut>()
+        .ok()
+        .and_then(|doc| doc.get("cleanup")?.get("backend").map(|_| ()))
+        .is_some();
+    if cfg.cleanup.enabled && !names_backend {
+        cfg.cleanup.backend = CleanupBackend::Ollama;
+    }
+    Ok(cfg)
 }
 
 /// Write `cfg` back to the file, keeping the user's comments and layout.
@@ -373,6 +424,30 @@ mod tests {
         assert_eq!(w.model_file().unwrap(), "ggml-small-q5_0.bin");
         w.model = "nope".into();
         assert!(w.model_file().is_err());
+    }
+
+    #[test]
+    fn old_config_with_cleanup_on_stays_on_ollama() {
+        let dir = std::env::temp_dir().join(format!("hl-cfg-old-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[cleanup]\nenabled = true\nmodel = \"qwen2.5:7b-instruct\"\n",
+        )
+        .unwrap();
+        assert_eq!(load(&path).unwrap().cleanup.backend, CleanupBackend::Ollama);
+        std::fs::write(&path, "[cleanup]\nenabled = false\n").unwrap();
+        assert_eq!(
+            load(&path).unwrap().cleanup.backend,
+            CleanupBackend::Builtin
+        );
+        std::fs::write(&path, "[cleanup]\nenabled = true\nbackend = \"builtin\"\n").unwrap();
+        assert_eq!(
+            load(&path).unwrap().cleanup.backend,
+            CleanupBackend::Builtin
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

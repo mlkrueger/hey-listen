@@ -9,8 +9,8 @@ use crossbeam_channel::{Receiver, Sender};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::{self, Chime, Recorder};
-use crate::cleanup::{Cleaner, Reachability};
-use crate::config::{self, Config, Paths};
+use crate::cleanup::{self, Cleaner, Reachability};
+use crate::config::{self, CleanupBackend, CleanupStyle, Config, Paths};
 use crate::history::History;
 use crate::hotkey::{self, Action, HoldToTalk, KeyInput, KeySource, State};
 use crate::models;
@@ -25,6 +25,12 @@ pub struct Settings {
     pub language: String,
     pub model: String,
     pub cleanup_enabled: bool,
+    /// "builtin" or "ollama".
+    pub cleanup_backend: CleanupBackend,
+    /// "standard", "professional" or "casual".
+    pub cleanup_style: CleanupStyle,
+    pub cleanup_builtin_model: String,
+    /// The Ollama model.
     pub cleanup_model: String,
     pub ollama_url: String,
     pub sounds: bool,
@@ -39,7 +45,8 @@ pub struct Status {
     pub hotkey: String,
     pub model: String,
     pub cleanup_enabled: bool,
-    pub ollama_reachable: Option<bool>,
+    /// Why dictations are not being cleaned up right now, when cleanup is on.
+    pub cleanup_problem: Option<String>,
     pub last_text: Option<String>,
     pub last_error: Option<String>,
 }
@@ -113,15 +120,24 @@ pub fn load_whisper(paths: &Paths, cfg: &Config) -> Result<Whisper> {
     })
 }
 
+/// The cleaner for this config, or none with cleanup off.
+pub fn load_cleaner(paths: &Paths, cfg: &Config) -> Option<Cleaner> {
+    cfg.cleanup.enabled.then(|| {
+        Cleaner::new(
+            &cfg.cleanup,
+            &cfg.whisper.vocabulary,
+            &paths.models_dir(),
+            cfg.whisper.use_gpu(),
+        )
+    })
+}
+
 impl App {
     pub fn new(paths: Paths, cfg: Config) -> Result<Arc<Self>> {
         let transcriber = load_whisper(&paths, &cfg)?;
         let paster = PlatformPaster::new(&cfg.output)?;
         let keys = KeySource::new(&cfg.hotkey)?;
-        let cleaner = cfg
-            .cleanup
-            .enabled
-            .then(|| Cleaner::new(&cfg.cleanup, &cfg.whisper.vocabulary));
+        let cleaner = load_cleaner(&paths, &cfg);
         let (jobs, jobs_rx) = crossbeam_channel::unbounded();
         Ok(Arc::new(Self {
             history: History::new(paths.history_file()),
@@ -429,16 +445,17 @@ impl App {
     pub fn status(&self) -> Status {
         let state = self.state_name();
         let cfg = self.cfg.lock().unwrap().clone();
-        let ollama_reachable = cfg
-            .cleanup
-            .enabled
-            .then(|| self.reach.lock().unwrap().check(&cfg.cleanup.ollama_url));
+        let cleanup_problem = self
+            .cleaner
+            .try_lock()
+            .ok()
+            .and_then(|c| c.as_ref()?.problem(&mut self.reach.lock().unwrap()));
         Status {
             state,
             hotkey: cfg.hotkey,
             model: cfg.whisper.model,
             cleanup_enabled: cfg.cleanup.enabled,
-            ollama_reachable,
+            cleanup_problem,
             last_text: self.last_text.lock().unwrap().clone(),
             last_error: self.last_error.lock().unwrap().clone(),
         }
@@ -452,6 +469,9 @@ impl App {
             language: c.whisper.language.clone(),
             model: c.whisper.model.clone(),
             cleanup_enabled: c.cleanup.enabled,
+            cleanup_backend: c.cleanup.backend,
+            cleanup_style: c.cleanup.style,
+            cleanup_builtin_model: c.cleanup.builtin_model.clone(),
             cleanup_model: c.cleanup.model.clone(),
             ollama_url: c.cleanup.ollama_url.clone(),
             sounds: c.sounds.enabled,
@@ -474,6 +494,10 @@ impl App {
         new.whisper.model = s.model;
         new.whisper.model_file()?; // validates the model name
         new.cleanup.enabled = s.cleanup_enabled;
+        new.cleanup.backend = s.cleanup_backend;
+        new.cleanup.style = s.cleanup_style;
+        new.cleanup.builtin_model = s.cleanup_builtin_model;
+        cleanup::validate_builtin_model(&new.cleanup.builtin_model)?;
         new.cleanup.model = s.cleanup_model;
         new.cleanup.ollama_url = s.ollama_url;
         new.sounds.enabled = s.sounds;
@@ -489,10 +513,10 @@ impl App {
             .lock()
             .unwrap()
             .set_language(&new.whisper.language);
-        *self.cleaner.lock().unwrap() = new
-            .cleanup
-            .enabled
-            .then(|| Cleaner::new(&new.cleanup, &new.whisper.vocabulary));
+        // Only on a change: a new cleaner loads its model again.
+        if old.cleanup != new.cleanup || old.whisper.use_gpu() != new.whisper.use_gpu() {
+            *self.cleaner.lock().unwrap() = load_cleaner(&self.paths, &new);
+        }
         self.reach.lock().unwrap().reset();
         config::save(&new, &self.paths.config_file)?;
         if old.whisper.model != new.whisper.model {
@@ -541,8 +565,8 @@ impl App {
             c.clone()
         };
         self.transcriber.lock().unwrap().set_vocabulary(&clean);
-        if cfg.cleanup.enabled {
-            *self.cleaner.lock().unwrap() = Some(Cleaner::new(&cfg.cleanup, &clean));
+        if let Some(cleaner) = &mut *self.cleaner.lock().unwrap() {
+            cleaner.set_vocabulary(&clean);
         }
         config::save(&cfg, &self.paths.config_file)?;
         Ok(clean)

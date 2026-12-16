@@ -1,6 +1,6 @@
-use hey_listen::{app, config, doctor, hotkey, models, server, transcribe};
 #[cfg(target_os = "macos")]
 use hey_listen::indicator;
+use hey_listen::{app, cleanup, config, doctor, hotkey, models, server, transcribe};
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -45,9 +45,21 @@ enum Command {
         #[arg(long)]
         beam: Option<i32>,
     },
+    /// Run text through the configured cleanup model and print the result.
+    Clean {
+        /// The dictated text, as Whisper would write it. Without it, each line of
+        /// standard input is cleaned and printed as a JSON string.
+        text: Vec<String>,
+        /// Use this style instead of the configured one.
+        #[arg(long, value_enum)]
+        style: Option<config::CleanupStyle>,
+        /// Use this built-in model (or .gguf file) instead of the configured one.
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// Print the name of each key you press, to choose a hotkey.
     ListKeys,
-    /// Download the configured model (and the VAD model) if missing.
+    /// Download the configured models (Whisper, VAD, built-in cleanup) if missing.
     Download,
     /// Check permissions, devices, models and the microphone.
     Doctor,
@@ -140,6 +152,30 @@ fn main() -> Result<()> {
                 );
             }
         }
+        Command::Clean { text, style, model } => {
+            let mut cfg = config::load(&paths.config_file)?;
+            cfg.cleanup.enabled = true;
+            if let Some(style) = style {
+                cfg.cleanup.style = style;
+            }
+            if let Some(model) = model {
+                cfg.cleanup.backend = config::CleanupBackend::Builtin;
+                cfg.cleanup.builtin_model = model;
+            }
+            let cleaner = app::load_cleaner(&paths, &cfg).expect("cleanup is on");
+            let t = Instant::now();
+            cleaner.wait_ready()?;
+            eprintln!("model ready in {:.2}s", t.elapsed().as_secs_f32());
+            if text.is_empty() {
+                for line in std::io::stdin().lines() {
+                    println!("{}", serde_json::to_string(&cleaner.clean(line?.trim()))?);
+                }
+                return Ok(());
+            }
+            let t = Instant::now();
+            println!("{}", cleaner.clean(&text.join(" ")));
+            eprintln!("cleaned in {:.2}s", t.elapsed().as_secs_f32());
+        }
         Command::ListKeys => hotkey::list_keys()?,
         Command::Doctor => doctor::run(&paths)?,
         Command::Download => {
@@ -147,6 +183,10 @@ fn main() -> Result<()> {
             let dir = paths.models_dir();
             for file in [cfg.whisper.model_file()?, models::VAD_FILE.to_owned()] {
                 println!("{}", models::ensure(&dir, &file)?.display());
+            }
+            if cfg.cleanup.enabled && cfg.cleanup.backend == config::CleanupBackend::Builtin {
+                let model = cleanup::ensure_builtin_model(&cfg.cleanup.builtin_model, &dir)?;
+                println!("{}", model.display());
             }
         }
     }

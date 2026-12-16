@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build hey-listen.app: the Rust core as a static library, the Swift app around it,
-# then the bundle, signed.
+# the cleanup model's helper program beside it, then the bundle, signed.
 #
 #   macos/build-app.sh            # build into macos/build/hey-listen.app
 #   SIGN_IDENTITY="Developer ID Application: …" macos/build-app.sh
@@ -34,8 +34,13 @@ if [ -z "${CMAKE:-}" ] && ! command -v cmake >/dev/null && command -v uvx >/dev/
     export CMAKE
 fi
 cargo rustc --lib --release --crate-type staticlib
+# The cleanup model runs in a program of its own (see src/bin/hey-listen-llm.rs).
+cargo build --release --bin hey-listen-llm
 
 echo "==> Swift app"
+# swift build does not see that the Rust library changed, and would keep the old
+# program; removing it makes the link run again.
+rm -f "$(swift build --package-path "$here" -c release --show-bin-path)/HeyListen"
 swift build --package-path "$here" -c release -Xlinker "-L$root/target/release" \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin=$(swift build --package-path "$here" -c release --show-bin-path)
@@ -44,6 +49,7 @@ echo "==> Bundle"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin/HeyListen" "$app/Contents/MacOS/HeyListen"
+cp "$root/target/release/hey-listen-llm" "$app/Contents/MacOS/hey-listen-llm"
 # Sparkle (updates). -R keeps the framework's symlinks.
 cp -R "$bin/Sparkle.framework" "$app/Contents/Frameworks/"
 sed -e "s/__BUNDLE_ID__/$bundle_id/" -e "s/__VERSION__/$version/g" \
@@ -57,7 +63,9 @@ case "$identity" in
     "Developer ID"*) runtime="--options runtime" ;;
     *) runtime="" ;;
 esac
-# Inside out: Sparkle's helpers, the framework, then the app.
+# Inside out: the cleanup helper, Sparkle's helpers, the framework, then the app.
+# shellcheck disable=SC2086
+codesign --force $runtime --sign "$identity" "$app/Contents/MacOS/hey-listen-llm"
 sparkle="$app/Contents/Frameworks/Sparkle.framework"
 # shellcheck disable=SC2086
 for item in \

@@ -161,7 +161,8 @@ struct Unpasted: Decodable, Sendable {
 }
 
 struct CoreStatus: Decodable, Sendable {
-    let ollamaReachable: Bool?
+    /// Why dictations are not being cleaned up right now, when cleanup is on.
+    let cleanupProblem: String?
 }
 
 struct Settings: Codable, Sendable, Equatable {
@@ -170,6 +171,12 @@ struct Settings: Codable, Sendable, Equatable {
     var language: String
     var model: String
     var cleanupEnabled: Bool
+    /// "builtin" or "ollama".
+    var cleanupBackend: String
+    /// "standard", "professional" or "casual".
+    var cleanupStyle: String
+    var cleanupBuiltinModel: String
+    /// The Ollama model.
     var cleanupModel: String
     var ollamaUrl: String
     var sounds: Bool

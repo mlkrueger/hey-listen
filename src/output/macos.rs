@@ -178,8 +178,12 @@ fn cf_to_string(value: *const std::ffi::c_void) -> Option<String> {
             return None;
         }
         let mut buf = [0 as std::ffi::c_char; 128];
-        (CFStringGetCString(value, buf.as_mut_ptr(), buf.len() as isize, kCFStringEncodingUTF8)
-            != 0)
+        (CFStringGetCString(
+            value,
+            buf.as_mut_ptr(),
+            buf.len() as isize,
+            kCFStringEncodingUTF8,
+        ) != 0)
             .then(|| {
                 std::ffi::CStr::from_ptr(buf.as_ptr())
                     .to_string_lossy()
@@ -403,14 +407,35 @@ mod tests {
         assert_eq!(classify("AXTextArea", false, false), Focus::Text); // Terminal
         assert_eq!(classify("AXTextField", false, true), Focus::Text); // renaming a file
         assert_eq!(classify("AXGroup", true, false), Focus::Text); // custom editors
-        assert!(matches!(classify("AXButton", false, false), Focus::NotText(_)));
-        assert!(matches!(classify("AXSlider", true, false), Focus::NotText(_)));
+        assert!(matches!(
+            classify("AXButton", false, false),
+            Focus::NotText(_)
+        ));
+        assert!(matches!(
+            classify("AXSlider", true, false),
+            Focus::NotText(_)
+        ));
         // What Finder's file area and a Chrome page background report.
-        assert!(matches!(classify("AXGroup", false, true), Focus::NotText(_)));
-        assert!(matches!(classify("AXWebArea", false, false), Focus::NotText(_)));
-        assert!(matches!(classify("AXOutline", false, false), Focus::NotText(_)));
+        assert!(matches!(
+            classify("AXGroup", false, true),
+            Focus::NotText(_)
+        ));
+        assert!(matches!(
+            classify("AXWebArea", false, false),
+            Focus::NotText(_)
+        ));
+        assert!(matches!(
+            classify("AXOutline", false, false),
+            Focus::NotText(_)
+        ));
         // Terminals and Electron apps often report only a window.
-        assert!(matches!(classify("AXWindow", false, false), Focus::Unknown(_)));
-        assert!(matches!(classify("AXTable", false, false), Focus::Unknown(_)));
+        assert!(matches!(
+            classify("AXWindow", false, false),
+            Focus::Unknown(_)
+        ));
+        assert!(matches!(
+            classify("AXTable", false, false),
+            Focus::Unknown(_)
+        ));
     }
 }

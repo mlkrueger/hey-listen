@@ -5,7 +5,7 @@ struct SettingsView: View {
     @State private var settings: Settings?
     @State private var saved: Settings?
     @State private var message: (text: String, failed: Bool)?
-    @State private var ollamaReachable: Bool?
+    @State private var cleanupProblem: String?
 
     var body: some View {
         Group {
@@ -18,6 +18,13 @@ struct SettingsView: View {
         }
         .frame(width: 540, height: 460)
         .task(id: model.ready) { await load() }
+        .task {
+            // The cleanup model takes a while to download and load; follow along.
+            while !Task.isCancelled {
+                await checkCleanup()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         .task(id: settings) {
             // Save shortly after the last change.
             guard let settings, settings != saved else { return }
@@ -110,23 +117,42 @@ struct SettingsView: View {
             Form {
                 Section {
                     Toggle("Clean up transcripts", isOn: bind(\.cleanupEnabled))
-                    TextField("Ollama model", text: bind(\.cleanupModel))
+                    Picker("Style", selection: bind(\.cleanupStyle)) {
+                        Text("Standard: your wording, tidied").tag("standard")
+                        Text("Professional: as you would write at work").tag("professional")
+                        Text("Casual: as you would type in a chat").tag("casual")
+                    }
+                    .disabled(!settings!.cleanupEnabled)
+                    Picker("Run the model with", selection: bind(\.cleanupBackend)) {
+                        Text("Built in").tag("builtin")
+                        Text("Ollama").tag("ollama")
+                    }
+                    .disabled(!settings!.cleanupEnabled)
+                    if settings!.cleanupBackend == "ollama" {
+                        TextField("Ollama model", text: bind(\.cleanupModel))
+                            .disabled(!settings!.cleanupEnabled)
+                        TextField("Ollama URL", text: bind(\.ollamaUrl))
+                            .disabled(!settings!.cleanupEnabled)
+                    } else {
+                        Picker("Model", selection: bind(\.cleanupBuiltinModel)) {
+                            ForEach(cleanupModels, id: \.0) { model in
+                                Text(model.1).tag(model.0)
+                            }
+                        }
                         .disabled(!settings!.cleanupEnabled)
-                    TextField("Ollama URL", text: bind(\.ollamaUrl))
-                        .disabled(!settings!.cleanupEnabled)
+                    }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(
                             "Removes filler words and applies \"no wait, I meant…\" "
-                                + "corrections, using a local Ollama model."
+                                + "corrections, using a small AI model on this Mac. Built in "
+                                + "needs nothing else installed, and downloads the model the "
+                                + "first time."
                         )
                         .foregroundStyle(.secondary)
-                        if settings!.cleanupEnabled && ollamaReachable == false {
-                            Label(
-                                "Ollama isn't reachable, so dictations are pasted without cleanup.",
-                                systemImage: "exclamationmark.triangle.fill"
-                            )
-                            .foregroundStyle(.orange)
+                        if settings!.cleanupEnabled, let cleanupProblem {
+                            Label(cleanupProblem, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
                         }
                     }
                 }
@@ -182,6 +208,21 @@ struct SettingsView: View {
         }
     }
 
+    /// The built-in cleanup models, plus the current one if it is a file of the user's own.
+    private var cleanupModels: [(String, String)] {
+        var list = [
+            ("granite4-micro", "Granite 4.0 micro (IBM, 2.1 GB)"),
+            ("gemma3-4b", "Gemma 3 4B (Google, 2.5 GB)"),
+            ("ministral3-3b", "Ministral 3 3B (Mistral, 2.1 GB)"),
+            ("llama3.2-3b", "Llama 3.2 3B (Meta, 2.0 GB)"),
+            ("qwen2.5-1.5b", "Qwen 2.5 1.5B (Alibaba, 1.0 GB, smallest)"),
+        ]
+        if let current = settings?.cleanupBuiltinModel, !list.contains(where: { $0.0 == current }) {
+            list.append((current, current))
+        }
+        return list
+    }
+
     private var models: [(String, String)] {
         var list = [
             ("large-v3-turbo", "large-v3-turbo (default)"),
@@ -206,7 +247,7 @@ struct SettingsView: View {
             saved = s
             settings = s
         }
-        await checkOllama()
+        await checkCleanup()
     }
 
     private func save(_ new: Settings) async {
@@ -217,14 +258,15 @@ struct SettingsView: View {
             let applied: Settings = try await Core.call("set_settings", ["settings": object])
             saved = applied
             message = nil
-            await checkOllama()
+            await checkCleanup()
         } catch {
             message = ("Not saved: \(error.localizedDescription)", true)
         }
     }
 
-    private func checkOllama() async {
+    private func checkCleanup() async {
+        guard model.ready else { return }
         let status: CoreStatus? = try? await Core.call("status")
-        ollamaReachable = status?.ollamaReachable
+        cleanupProblem = status?.cleanupProblem
     }
 }

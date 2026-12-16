@@ -16,7 +16,40 @@ hey-listen doctor     # check permissions, GPU, models, microphone
 hey-listen download   # fetch the configured model + VAD model
 hey-listen list-keys  # print key names, to choose a hotkey
 hey-listen transcribe clip.wav --repeat 5   # benchmark
+hey-listen clean "um so call dave at three no four"   # try the cleanup model
+hey-listen clean --style casual "yeah i'm gonna be late"
 ```
+
+## AI cleanup
+
+Off by default. Turned on (in the settings, or `[cleanup] enabled = true`), a small
+language model removes filler words, applies "no wait, I meant…" corrections and
+fixes punctuation before the text is pasted. If the model is not ready, takes too
+long, or answers a dictated question instead of cleaning it up, the transcript is
+pasted as Whisper wrote it.
+
+`style` sets how the result reads: `standard` keeps your wording, `professional`
+writes it as you would at work ("gonna" becomes "going to"), `casual` as you would
+in a chat (informal words kept, light punctuation). The history shows the original
+words under every dictation that cleanup changed.
+
+`backend = "builtin"` (the default) needs nothing else installed. It runs the model
+with llama.cpp on the GPU (Metal, Vulkan or CUDA, the same as Whisper; the CPU with
+`[whisper] device = "cpu"`), in a helper program, `hey-listen-llm`, that has to sit
+next to `hey-listen`. The model downloads the first time, into the models folder:
+
+| `builtin_model` | Model | Download |
+|---|---|---|
+| `granite4-micro` (default) | Granite 4.0 micro, IBM | 2.1 GB |
+| `gemma3-4b` | Gemma 3 4B, Google | 2.5 GB |
+| `ministral3-3b` | Ministral 3 3B, Mistral | 2.1 GB |
+| `llama3.2-3b` | Llama 3.2 3B, Meta | 2.0 GB |
+| `qwen2.5-1.5b` | Qwen 2.5 1.5B, Alibaba | 1.0 GB |
+
+`builtin_model` can also be the path of any chat model in GGUF format.
+
+`backend = "ollama"` asks an [Ollama](https://ollama.com) server instead
+(`ollama_url`, `model`).
 
 - **Hold Right Ctrl** (Linux) or **Right Option** (macOS) to dictate. Pressing another key while holding cancels.
 - **Double-tap** for hands-free mode; tap again to finish.
@@ -48,7 +81,7 @@ are interchangeable:
 Run at login:
 
 ```sh
-cp target/release/hey-listen ~/.local/bin/
+cp target/release/hey-listen target/release/hey-listen-llm ~/.local/bin/
 cp contrib/hey-listen.service ~/.config/systemd/user/
 systemctl --user enable --now hey-listen
 journalctl --user -u hey-listen -f
@@ -83,7 +116,8 @@ testing, so it isn't needed on this machine.
 | `macos/` | The macOS app: SwiftUI windows, menu bar icon and pill around the Rust core |
 | `src/audio.rs` | Mic capture and chimes (cpal) |
 | `src/transcribe.rs` | whisper.cpp via whisper-rs; `Transcriber` trait; VAD gate |
-| `src/cleanup.rs` | Optional Ollama cleanup |
+| `src/cleanup.rs` | Optional LLM cleanup: the built-in model's helper process, or Ollama |
+| `src/bin/hey-listen-llm.rs` | The helper: llama.cpp in a program of its own, because it cannot share one with whisper.cpp |
 | `src/config.rs`, `src/history.rs` | Files shared with the Python version |
 | `src/server.rs`, `web/` | Dashboard API and UI, embedded in the binary |
 | `src/doctor.rs`, `src/models.rs` | Setup checks, model downloads |
@@ -91,7 +125,7 @@ testing, so it isn't needed on this machine.
 ## Mac development
 
 Building needs the Xcode command line tools and cmake. cmake is only a build tool
-(whisper.cpp is linked into the binary), and it doesn't have to be installed:
+(whisper.cpp and llama.cpp are linked into the binaries), and it doesn't have to be installed:
 
 ```sh
 CMAKE=$(uvx --from cmake which cmake) cargo build --release

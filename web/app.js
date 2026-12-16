@@ -90,7 +90,7 @@ async function pollStatus() {
   const banner = $("#error-banner");
   banner.hidden = !s.last_error;
   banner.textContent = s.last_error ?? "";
-  updateOllamaNote();
+  updateCleanup();
 
   if (s.last_text !== undefined && s.last_text !== lastText) {
     const first = lastText === null;
@@ -265,7 +265,10 @@ function entryRow(e, compact) {
     h("time", { datetime: e.time }, relTime(e.time)),
     h("div", {},
       h("div", { class: "text" }, e.text),
-      !compact && e.raw && e.raw !== e.text ? h("div", { class: "raw" }, e.raw) : null),
+      // Cleanup changed it: the words as Whisper heard them, one click away.
+      e.raw && e.raw !== e.text
+        ? h("details", { class: "raw" }, h("summary", {}, "Cleaned up · show original"), h("div", {}, e.raw))
+        : null),
     actions);
 }
 
@@ -331,9 +334,13 @@ loaders.settings = async () => {
     const el = form.elements[k];
     if (!el) continue;
     if (el.type === "checkbox") el.checked = v;
-    else el.value = v;
+    else {
+      // A value the list does not offer (a model file of the user's own): keep it.
+      if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === v)) el.add(new Option(v, v));
+      el.value = v;
+    }
   }
-  updateOllamaNote();
+  updateCleanup();
   setTimeout(() => form.classList.add("ready"), 300);
 };
 
@@ -365,17 +372,19 @@ form.addEventListener("change", () => {
   }, 250);
 });
 
-function updateOllamaNote() {
-  const note = $("#ollama-note");
-  const on = form.elements.cleanup_enabled.checked;
-  if (on && statusCache?.ollama_reachable === false) {
-    note.hidden = false;
+// Show the rows of the chosen backend, and why cleanup is not happening, if it is not.
+function updateCleanup() {
+  const backend = form.elements.cleanup_backend.value;
+  for (const row of form.querySelectorAll("[data-backend]")) row.hidden = row.dataset.backend !== backend;
+  const note = $("#cleanup-note");
+  const problem = form.elements.cleanup_enabled.checked && statusCache?.cleanup_problem;
+  note.hidden = !problem;
+  if (problem) {
     note.className = "note warn";
-    note.textContent = "Ollama isn't reachable, so dictations are pasted without cleanup. See the README for the podman command that starts it.";
-  } else {
-    note.hidden = true;
+    note.textContent = problem;
   }
 }
+form.addEventListener("change", updateCleanup);
 
 // ---- start -----------------------------------------------------------------
 

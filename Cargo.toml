@@ -1,6 +1,6 @@
 [package]
 name = "hey-listen"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 description = "Local hold-to-talk dictation"
 license = "MIT"
@@ -24,9 +24,10 @@ rust-embed = "8.14"
 mime_guess = "2"
 hound = "3.5"
 
-# Speech-to-text: whisper.cpp. The GPU backend is picked per OS.
+# Speech-to-text: whisper.cpp; cleanup LLM: llama.cpp. The GPU backend is picked per OS.
 [target.'cfg(target_os = "linux")'.dependencies]
 whisper-rs = { version = "0.16", features = ["vulkan"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["vulkan"] }
 evdev = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -35,11 +36,12 @@ objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 whisper-rs = { version = "0.16", features = ["metal"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal"] }
 
 [features]
 # Linux alternative to Vulkan: build with `--features cuda` (needs the CUDA toolkit
 # at build time and libcublas at run time).
-cuda = ["whisper-rs/cuda"]
+cuda = ["whisper-rs/cuda", "llama-cpp-2/cuda"]
 
 [profile.release]
 lto = "thin"

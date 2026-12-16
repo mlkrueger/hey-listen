@@ -1,4 +1,5 @@
-//! Model files: whisper GGML weights and the Silero VAD model, downloaded on demand.
+//! Model files: whisper GGML weights, the Silero VAD model and the cleanup model,
+//! downloaded on demand.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -52,12 +53,17 @@ fn url_for(file: &str) -> String {
 
 /// Return the path to `file` in `dir`, downloading it first if missing.
 pub fn ensure(dir: &Path, file: &str) -> Result<PathBuf> {
+    ensure_from(dir, file, &url_for(file))
+}
+
+/// The same, for a file that lives at `url`.
+pub fn ensure_from(dir: &Path, file: &str, url: &str) -> Result<PathBuf> {
     let path = dir.join(file);
     if path.exists() {
         return Ok(path);
     }
     std::fs::create_dir_all(dir)?;
-    download(&url_for(file), &path)?;
+    download(url, &path)?;
     Ok(path)
 }
 

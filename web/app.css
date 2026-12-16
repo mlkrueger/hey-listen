@@ -127,7 +127,8 @@ main { padding: 36px 44px 60px; max-width: 980px; width: 100%; }
 .entry time { color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; padding-top: 1px; }
 .entry .text { white-space: pre-wrap; word-break: break-word; }
 .entry .raw { color: var(--text-2); font-size: 12.5px; margin-top: 4px; }
-.entry .raw::before { content: "Raw: "; font-weight: 600; }
+.entry .raw summary { cursor: pointer; width: fit-content; }
+.entry .raw div { white-space: pre-wrap; word-break: break-word; margin-top: 4px; }
 .entry .actions { display: flex; gap: 4px; opacity: 0.6; transition: opacity 0.1s; }
 .entry:hover .actions, .entry:focus-within .actions { opacity: 1; }
 .empty { color: var(--text-2); padding: 12px 0; margin: 0; }

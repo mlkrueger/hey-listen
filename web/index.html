@@ -103,12 +103,31 @@
 
         <fieldset class="card">
           <legend>AI cleanup</legend>
-          <label class="row"><span><b>Clean up transcripts</b><small>Removes filler words and applies "no wait, I meant…" corrections, using a local Ollama model.</small></span>
+          <label class="row"><span><b>Clean up transcripts</b><small>Removes filler words and applies "no wait, I meant…" corrections, using a small AI model on this computer.</small></span>
             <input name="cleanup_enabled" type="checkbox" role="switch"></label>
-          <p class="note" id="ollama-note" hidden></p>
-          <label class="row"><span><b>Ollama model</b></span>
+          <p class="note" id="cleanup-note" hidden></p>
+          <label class="row"><span><b>Run the model with</b><small>Built in needs nothing else installed.</small></span>
+            <select name="cleanup_backend">
+              <option value="builtin">Built in</option>
+              <option value="ollama">Ollama</option>
+            </select></label>
+          <label class="row"><span><b>Style</b><small>How the cleaned text should read.</small></span>
+            <select name="cleanup_style">
+              <option value="standard">Standard: your wording, tidied</option>
+              <option value="professional">Professional: as you would write at work</option>
+              <option value="casual">Casual: as you would type in a chat</option>
+            </select></label>
+          <label class="row" data-backend="builtin"><span><b>Model</b><small>Downloaded the first time it is used.</small></span>
+            <select name="cleanup_builtin_model">
+              <option value="granite4-micro">Granite 4.0 micro (IBM, 2.1 GB)</option>
+              <option value="gemma3-4b">Gemma 3 4B (Google, 2.5 GB)</option>
+              <option value="ministral3-3b">Ministral 3 3B (Mistral, 2.1 GB)</option>
+              <option value="llama3.2-3b">Llama 3.2 3B (Meta, 2.0 GB)</option>
+              <option value="qwen2.5-1.5b">Qwen 2.5 1.5B (Alibaba, 1.0 GB, smallest)</option>
+            </select></label>
+          <label class="row" data-backend="ollama"><span><b>Ollama model</b></span>
             <input name="cleanup_model" type="text" spellcheck="false"></label>
-          <label class="row"><span><b>Ollama URL</b></span>
+          <label class="row" data-backend="ollama"><span><b>Ollama URL</b></span>
             <input name="ollama_url" type="url" spellcheck="false"></label>
         </fieldset>
 

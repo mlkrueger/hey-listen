@@ -108,18 +108,21 @@ struct CopyButton: View {
                 copied = false
             }
         } label: {
-            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                .frame(minWidth: 64)
+            // Just the two overlapping squares; a check mark for a moment once copied.
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .foregroundStyle(copied ? .green : .secondary)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.borderless)
         .help("Copy this dictation")
+        .accessibilityLabel(copied ? "Copied" : "Copy this dictation")
     }
 }
 
 struct EntryRow: View {
     let entry: Entry
-    var showRaw = false
+    @State private var showOriginal = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -131,11 +134,29 @@ struct EntryRow: View {
                 Text(entry.text)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if showRaw && !entry.raw.isEmpty && entry.raw != entry.text {
-                    Text(entry.raw)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                // Cleanup changed it: the words as Whisper heard them, one click away.
+                if !entry.raw.isEmpty && entry.raw != entry.text {
+                    // A plain button: a DisclosureGroup here only opens from its
+                    // small triangle, and not at all inside the history list.
+                    Button {
+                        showOriginal.toggle()
+                    } label: {
+                        Label(
+                            showOriginal ? "Hide original" : "Cleaned up · show original",
+                            systemImage: showOriginal ? "chevron.down" : "chevron.right"
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    if showOriginal {
+                        Text(entry.raw)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
             CopyButton(text: entry.text)

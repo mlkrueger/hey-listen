@@ -136,34 +136,18 @@ fn open_input(last_voice: Arc<Mutex<Instant>>) -> Result<Capture> {
     );
     let buf: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::with_capacity(rate as usize * 30)));
     let stream = match config.sample_format() {
-        SampleFormat::F32 => build_input::<f32>(
-            &device,
-            &config.into(),
-            channels,
-            buf.clone(),
-            last_voice,
-        ),
-        SampleFormat::I16 => build_input::<i16>(
-            &device,
-            &config.into(),
-            channels,
-            buf.clone(),
-            last_voice,
-        ),
-        SampleFormat::I32 => build_input::<i32>(
-            &device,
-            &config.into(),
-            channels,
-            buf.clone(),
-            last_voice,
-        ),
-        SampleFormat::U16 => build_input::<u16>(
-            &device,
-            &config.into(),
-            channels,
-            buf.clone(),
-            last_voice,
-        ),
+        SampleFormat::F32 => {
+            build_input::<f32>(&device, &config.into(), channels, buf.clone(), last_voice)
+        }
+        SampleFormat::I16 => {
+            build_input::<i16>(&device, &config.into(), channels, buf.clone(), last_voice)
+        }
+        SampleFormat::I32 => {
+            build_input::<i32>(&device, &config.into(), channels, buf.clone(), last_voice)
+        }
+        SampleFormat::U16 => {
+            build_input::<u16>(&device, &config.into(), channels, buf.clone(), last_voice)
+        }
         other => Err(anyhow!("unsupported input sample format {other:?}")),
     }?;
     stream.play().context("starting input stream")?;

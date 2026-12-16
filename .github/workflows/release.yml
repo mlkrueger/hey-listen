@@ -92,7 +92,8 @@ jobs:
         run: |
           name="hey-listen-${GITHUB_REF_NAME#v}-linux-x86_64"
           mkdir "$name"
-          cp target/release/hey-listen contrib/hey-listen.service README.md LICENSE "$name/"
+          cp target/release/hey-listen target/release/hey-listen-llm \
+            contrib/hey-listen.service README.md LICENSE "$name/"
           tar -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
         with:

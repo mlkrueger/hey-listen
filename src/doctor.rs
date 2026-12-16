@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use crate::audio::{self, Recorder};
-use crate::cleanup::Reachability;
+use crate::cleanup::{self, Reachability};
+use crate::config::CleanupBackend;
 use crate::config::{self, Paths};
 use crate::models;
 use crate::transcribe::SAMPLE_RATE;
@@ -87,7 +88,19 @@ pub fn run(paths: &Paths) -> anyhow::Result<()> {
         Err(e) => r.fail("microphone", format!("{e:#}")),
     }
 
-    if cfg.cleanup.enabled {
+    if cfg.cleanup.enabled && cfg.cleanup.backend == CleanupBackend::Builtin {
+        match cleanup::helper_path() {
+            Ok(p) => r.ok("cleanup", format!("built-in, {}", p.display())),
+            Err(e) => r.fail(
+                "cleanup",
+                format!("{e:#}; dictations will be pasted without cleanup"),
+            ),
+        }
+        match cleanup::validate_builtin_model(&cfg.cleanup.builtin_model) {
+            Ok(()) => r.ok("cleanup model", &cfg.cleanup.builtin_model),
+            Err(e) => r.fail("cleanup model", format!("{e:#}")),
+        }
+    } else if cfg.cleanup.enabled {
         if Reachability::default().check(&cfg.cleanup.ollama_url) {
             r.ok("ollama", &cfg.cleanup.ollama_url);
         } else {

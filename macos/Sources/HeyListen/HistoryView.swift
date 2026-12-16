@@ -20,7 +20,7 @@ struct HistoryView: View {
     var body: some View {
         List {
             ForEach(entries) { entry in
-                EntryRow(entry: entry, showRaw: true)
+                EntryRow(entry: entry)
                     .contextMenu {
                         Button("Copy") { copyToClipboard(entry.text) }
                         Divider()
