@@ -94,7 +94,8 @@ The host is read-only, so build in a distrobox. Binaries built there run on the 
 ```sh
 distrobox create --name hey-listen-dev --image registry.fedoraproject.org/fedora-toolbox:45
 distrobox enter hey-listen-dev -- sudo dnf install -y rust cargo rustfmt clippy cmake \
-    gcc-c++ clang-devel vulkan-headers vulkan-loader-devel glslc glslang alsa-lib-devel openssl-devel
+    gcc-c++ clang-devel vulkan-headers vulkan-loader-devel glslc glslang spirv-headers-devel \
+    alsa-lib-devel openssl-devel
 distrobox enter hey-listen-dev -- cargo build --release
 distrobox enter hey-listen-dev -- cargo test --release
 ```

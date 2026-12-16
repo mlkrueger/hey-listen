@@ -18,11 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
-        # ALSA for audio capture; Vulkan headers and glslc for whisper.cpp's GPU backend.
+        # ALSA for audio capture; Vulkan headers, glslc and (for llama.cpp) the SPIR-V
+        # headers for the GPU backends.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake pkg-config libclang-dev libasound2-dev libvulkan-dev glslc
+            cmake pkg-config libclang-dev libasound2-dev libvulkan-dev glslc \
+            spirv-headers
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --release
