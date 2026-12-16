@@ -24,7 +24,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake pkg-config libclang-dev libasound2-dev libvulkan-dev glslc \
-            spirv-headers
+            spirv-headers libgtk-4-dev libadwaita-1-dev
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo test --release

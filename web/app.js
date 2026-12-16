@@ -71,6 +71,56 @@ const STATE_LABELS = {
 let lastText = null;
 let statusCache = null;
 
+// ---- updates (Linux; the macOS app uses Sparkle) ---------------------------
+
+let checkNote = null; // the result of a "Check for updates" click, shown briefly
+
+function showUpdate(u) {
+  const version = $("#version");
+  version.hidden = !u;
+  if (!u) return;
+  version.querySelector(".num").textContent = `v${u.current}`;
+  const check = $("#update-check");
+  check.textContent = checkNote ?? "Check for updates";
+  check.disabled = u.installing;
+
+  const banner = $("#update-banner");
+  const err = u.error && !u.error.startsWith("update check failed") ? u.error : null;
+  banner.hidden = !u.available && !err;
+  banner.querySelector(".msg").textContent = u.installing
+    ? `Installing ${u.available}… hey-listen restarts when it is done.`
+    : err ?? `hey-listen ${u.available} is available. You have ${u.current}.`;
+  const install = $("#update-install");
+  install.hidden = !u.available;
+  install.disabled = u.installing;
+  install.textContent = err ? "Try again" : "Update now";
+}
+
+$("#update-check").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    const u = await api("/api/update/check", { method: "POST", body: {} });
+    checkNote = u.available ? null : "Up to date";
+  } catch (err) {
+    checkNote = "Check failed";
+    console.error(err);
+  }
+  e.target.disabled = false;
+  setTimeout(() => (checkNote = null), 4000);
+  pollStatus();
+});
+
+$("#update-install").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    await api("/api/update/install", { method: "POST", body: {} });
+  } catch (err) {
+    $("#update-banner .msg").textContent = err.message;
+    e.target.disabled = false;
+  }
+  pollStatus();
+});
+
 async function pollStatus() {
   let s;
   try {
@@ -90,6 +140,7 @@ async function pollStatus() {
   const banner = $("#error-banner");
   banner.hidden = !s.last_error;
   banner.textContent = s.last_error ?? "";
+  showUpdate(s.update);
   updateCleanup();
 
   if (s.last_text !== undefined && s.last_text !== lastText) {

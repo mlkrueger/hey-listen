@@ -4,6 +4,8 @@
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::LinuxPaster as PlatformPaster;
+#[cfg(target_os = "linux")]
+pub use linux::copy_to_clipboard;
 
 #[cfg(target_os = "macos")]
 mod macos;

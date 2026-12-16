@@ -16,6 +16,7 @@ use crate::hotkey::{self, Action, HoldToTalk, KeyInput, KeySource, State};
 use crate::models;
 use crate::output::{Inserted, Paster, PlatformPaster};
 use crate::transcribe::{SAMPLE_RATE, Transcriber, Whisper, WhisperOptions};
+use crate::update::{UpdateStatus, Updater};
 
 /// Settings as the dashboard sees them (same JSON as the Python version).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +50,7 @@ pub struct Status {
     pub cleanup_problem: Option<String>,
     pub last_text: Option<String>,
     pub last_error: Option<String>,
+    pub update: UpdateStatus,
 }
 
 pub struct App {
@@ -74,6 +76,7 @@ pub struct App {
     reach: Mutex<Reachability>,
     /// Goes up whenever the history changes, so a UI knows when to reload it.
     revision: AtomicUsize,
+    pub updater: Updater,
 }
 
 /// How long the "click to copy" notice stays up.
@@ -159,6 +162,7 @@ impl App {
             last_error: Mutex::default(),
             reach: Mutex::default(),
             revision: AtomicUsize::new(0),
+            updater: Updater::default(),
         }))
     }
 
@@ -230,7 +234,6 @@ impl App {
         self.apply(actions);
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     /// One word for what the app is doing, for the dashboard and the indicators.
     pub fn state_name(&self) -> &'static str {
         let hold_state = self.hold.lock().unwrap().state();
@@ -247,7 +250,6 @@ impl App {
         }
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     /// Like `state_name`, plus "unpasted" while a dictation is waiting to be copied.
     pub fn indicator_state(&self) -> &'static str {
         match self.state_name() {
@@ -277,7 +279,6 @@ impl App {
         slot.as_ref().map(|(text, _)| text.clone())
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn take_unpasted(&self) -> Option<String> {
         let text = self.unpasted();
         *self.unpasted.lock().unwrap() = None;
@@ -296,12 +297,10 @@ impl App {
         &self.paths
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn last_text(&self) -> Option<String> {
         self.last_text.lock().unwrap().clone()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn hotkey(&self) -> String {
         self.cfg.lock().unwrap().hotkey.clone()
     }
@@ -327,7 +326,6 @@ impl App {
         self.keys.capture_status()
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn dashboard_url(&self) -> Option<String> {
         let ui = self.cfg.lock().unwrap().ui.clone();
         ui.enabled.then(|| format!("http://127.0.0.1:{}", ui.port))
@@ -458,7 +456,23 @@ impl App {
             cleanup_problem,
             last_text: self.last_text.lock().unwrap().clone(),
             last_error: self.last_error.lock().unwrap().clone(),
+            update: self.updater.status(),
         }
+    }
+
+    /// Whether to look for new releases (Linux; the macOS app uses Sparkle).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn check_updates(&self) -> bool {
+        self.cfg.lock().unwrap().updates.check
+    }
+
+    /// Install the update the last check found, unless a dictation is under way.
+    /// Returns only on failure: on success the new version replaces this process.
+    pub fn install_update(&self) -> Result<()> {
+        if self.state_name() != "idle" {
+            bail!("wait until the dictation in progress is done");
+        }
+        self.updater.install()
     }
 
     pub fn settings(&self) -> Settings {

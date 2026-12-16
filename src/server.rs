@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use rust_embed::Embed;
 use serde::Deserialize;
@@ -151,6 +151,45 @@ async fn put_vocab(State(ctx): State<Ctx>, Json(v): Json<Vocabulary>) -> Respons
     }
 }
 
+async fn check_update(State(ctx): State<Ctx>) -> Response {
+    let app = ctx.app.clone();
+    match blocking(move || app.updater.check()).await {
+        Ok(_) => Json(ctx.app.updater.status()).into_response(),
+        Err(e) => detail(StatusCode::BAD_GATEWAY, format!("{e:#}")),
+    }
+}
+
+/// Start installing the update. On success the program restarts, so the page
+/// learns the outcome from `/api/status` (a new version, or `update.error`).
+async fn install_update(State(ctx): State<Ctx>) -> Response {
+    let status = ctx.app.updater.status();
+    if status.available.is_none() {
+        return detail(StatusCode::CONFLICT, "no update available");
+    }
+    if ctx.app.state_name() != "idle" {
+        return detail(
+            StatusCode::CONFLICT,
+            "wait until the dictation in progress is done",
+        );
+    }
+    let app = ctx.app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = app.install_update() {
+            tracing::error!("{e:#}");
+        }
+    });
+    (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
+}
+
+/// The app icon, from the same source as the Linux and macOS apps.
+async fn icon() -> Response {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        include_bytes!("../assets/icons/app.svg").as_slice(),
+    )
+        .into_response()
+}
+
 async fn static_file(uri: axum::http::Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -175,6 +214,9 @@ pub fn router(app: Arc<App>, port: u16) -> Router {
         .route("/api/history/{id}", delete(delete_entry))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/vocabulary", get(get_vocab).put(put_vocab))
+        .route("/icon.svg", get(icon))
+        .route("/api/update/check", post(check_update))
+        .route("/api/update/install", post(install_update))
         .fallback(static_file)
         .layer(middleware::from_fn_with_state(ctx.clone(), guard))
         .with_state(ctx)

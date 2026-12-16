@@ -1,4 +1,3 @@
-#[cfg(target_os = "macos")]
 use hey_listen::indicator;
 use hey_listen::{app, cleanup, config, doctor, hotkey, models, server, transcribe};
 
@@ -63,6 +62,16 @@ enum Command {
     Download,
     /// Check permissions, devices, models and the microphone.
     Doctor,
+    /// Install for this user: the programs in ~/.local/bin, a service that starts
+    /// at login, and an app launcher entry.
+    #[cfg(target_os = "linux")]
+    Install,
+    /// Remove what `install` added. Keeps settings, history and models.
+    #[cfg(target_os = "linux")]
+    Uninstall,
+    /// Open the dashboard, starting the service if it is not running.
+    #[cfg(target_os = "linux")]
+    Open,
 }
 
 fn main() -> Result<()> {
@@ -90,6 +99,35 @@ fn main() -> Result<()> {
             let app = app::App::new(paths, cfg)?;
             if ui.enabled {
                 server::spawn(app.clone(), ui.port)?;
+            }
+            #[cfg(target_os = "linux")]
+            {
+                // Before the tray and the window look the icon up by name.
+                if let Err(e) = hey_listen::icons::install() {
+                    tracing::warn!("could not install the app icon: {e:#}");
+                }
+                indicator::spawn(app.clone(), ui.indicator)?;
+                // The window needs the main thread, so the pipeline runs beside it.
+                // Without a display (an SSH session) there is no window.
+                if hey_listen::gui::available() {
+                    let gui = hey_listen::gui::Gui::new(app.clone())?;
+                    let pipeline = app.clone();
+                    std::thread::Builder::new()
+                        .name("pipeline".into())
+                        .spawn(move || {
+                            let code = match pipeline.run() {
+                                Ok(()) => 0,
+                                Err(e) => {
+                                    tracing::error!("{e:#}");
+                                    1
+                                }
+                            };
+                            std::process::exit(code);
+                        })?;
+                    gui.run();
+                    return Ok(());
+                }
+                tracing::info!("no display: running without the app window");
             }
             #[cfg(target_os = "macos")]
             if ui.indicator {
@@ -178,6 +216,12 @@ fn main() -> Result<()> {
         }
         Command::ListKeys => hotkey::list_keys()?,
         Command::Doctor => doctor::run(&paths)?,
+        #[cfg(target_os = "linux")]
+        Command::Install => hey_listen::install::install()?,
+        #[cfg(target_os = "linux")]
+        Command::Uninstall => hey_listen::install::uninstall()?,
+        #[cfg(target_os = "linux")]
+        Command::Open => hey_listen::install::open(&paths)?,
         Command::Download => {
             let cfg = config::load(&paths.config_file)?;
             let dir = paths.models_dir();

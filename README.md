@@ -76,16 +76,36 @@ are interchangeable:
   `grep -E '^input:' /usr/lib/group | sudo tee -a /etc/group`.
 - Write access to `/dev/uinput` (sends the paste key; no ydotool needed). Bazzite
   grants this already; `hey-listen doctor` prints a udev rule otherwise.
-- `wl-clipboard` (`wl-copy`, `wl-paste`), a Vulkan driver, PipeWire.
+- `wl-clipboard` (`wl-copy`, `wl-paste`), a Vulkan driver, PipeWire, GTK 4.14 and
+  libadwaita 1.5 or newer (any current GNOME desktop has them).
 
-Run at login:
+Install (from the release tarball or `target/release`):
 
 ```sh
-cp target/release/hey-listen target/release/hey-listen-llm ~/.local/bin/
-cp contrib/hey-listen.service ~/.config/systemd/user/
-systemctl --user enable --now hey-listen
+./hey-listen install      # ~/.local/bin, a service that starts at login, an app launcher entry
+hey-listen doctor         # check permissions, the GPU, models and the microphone
 journalctl --user -u hey-listen -f
+hey-listen uninstall      # keeps settings, history and models
 ```
+
+While it runs:
+
+- The app window (GTK and libadwaita): Home (state, stats, words per day, recent
+  dictations), History (search, copy, delete), Dictionary and Preferences (the same
+  settings as the dashboard, plus recording a new hotkey from the keyboard). Open
+  it from the app launcher or the tray. Closing it only hides it; dictation keeps
+  running. Without a display (SSH) the daemon runs without it.
+- A tray icon shows the state (a red dot while recording) and has Stop Recording,
+  Copy Last Dictation, Open hey-listen, updates and Quit; a left click opens the
+  window. GNOME has no tray of its own: it needs the
+  [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/)
+  extension (Ubuntu and Bazzite ship it). `[ui] indicator = false` turns it off.
+- Problems (no microphone, a model that will not load) show as desktop notifications.
+- "hey-listen" in the app launcher opens the window, starting the service if needed.
+  The web dashboard is still there (Open in Browser in the window's menu).
+- Updates: once a day it looks for a newer release and says so (notification, tray,
+  dashboard). "Update now" downloads it, checks its signature, replaces the
+  programs in place and restarts. `[updates] check = false` turns the daily check off.
 
 ## Build on Linux (Fedora Atomic / Bazzite)
 
@@ -95,7 +115,7 @@ The host is read-only, so build in a distrobox. Binaries built there run on the 
 distrobox create --name hey-listen-dev --image registry.fedoraproject.org/fedora-toolbox:45
 distrobox enter hey-listen-dev -- sudo dnf install -y rust cargo rustfmt clippy cmake \
     gcc-c++ clang-devel vulkan-headers vulkan-loader-devel glslc glslang spirv-headers-devel \
-    alsa-lib-devel openssl-devel
+    alsa-lib-devel openssl-devel gtk4-devel libadwaita-devel
 distrobox enter hey-listen-dev -- cargo build --release
 distrobox enter hey-listen-dev -- cargo test --release
 ```
@@ -113,6 +133,9 @@ testing, so it isn't needed on this machine.
 | `src/hotkey/linux.rs`, `macos.rs` | Per-OS key sources |
 | `src/output/linux.rs`, `macos.rs` | Per-OS paste (`Paster` trait) |
 | `src/indicator/macos.rs` | Menu bar icon and on-screen recording pill for the command-line daemon (AppKit) |
+| `src/indicator/linux.rs` | Tray icon, desktop notifications and the daily update check (D-Bus) |
+| `src/gui/` | Linux app window (GTK 4 + libadwaita), in the daemon's process |
+| `src/update.rs`, `src/install.rs` | Linux updates (signed tarballs) and per-user install / uninstall / open |
 | `src/ffi.rs` | C interface (JSON requests) that the macOS app calls |
 | `macos/` | The macOS app: SwiftUI windows, menu bar icon and pill around the Rust core |
 | `src/audio.rs` | Mic capture and chimes (cpal) |
@@ -181,9 +204,12 @@ Logs: `~/Library/Logs/hey-listen/hey-listen.log`.
 Releasing a version: set `version` in `Cargo.toml`, commit, then
 `git tag v0.2.0 && git push origin main v0.2.0`.
 
-Installed copies update themselves through [Sparkle](https://sparkle-project.org):
+Installed copies update themselves. The macOS app uses [Sparkle](https://sparkle-project.org):
 each release carries an `appcast.xml`, the app reads the newest one, and it only
-installs a download signed with the Sparkle key. The release workflow uses four
+installs a download signed with the Sparkle key. Linux copies read
+`latest-linux.json` from the newest release (version, tarball URL, Ed25519
+signature of the tarball made with the same key, `src/update.rs`); the release
+job signs it with Sparkle's `sign_update` and checks the signature before publishing. The release workflow uses four
 repository secrets:
 
 - `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`: the code-signing
@@ -194,6 +220,5 @@ repository secrets:
 
 Still to do: a Developer ID certificate and notarization (until then, people have
 to approve the first launch under Privacy & Security > Open Anyway), model defaults
-chosen by chip and memory, an Intel/universal build, and on Linux a native window
-(GTK4 with libadwaita) and a recording indicator (GNOME has no tray and no overlay
+chosen by chip and memory, an Intel/universal build, and on Linux an on-screen recording marker (GNOME allows no overlay
 windows on Wayland, so a small Shell extension).

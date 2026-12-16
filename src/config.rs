@@ -83,8 +83,13 @@ enabled = true
 # Local dashboard at http://127.0.0.1:<port>
 enabled = true
 port = 7777
-# Menu bar icon and an on-screen marker while recording (macOS).
+# Status icon (macOS menu bar; Linux tray, which on GNOME needs the AppIndicator
+# extension) and, on macOS, an on-screen marker while recording.
 indicator = true
+
+[updates]
+# Look for a new release once a day and say so (Linux; the macOS app uses Sparkle).
+check = true
 "#;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -98,6 +103,7 @@ pub struct Config {
     pub output: OutputConfig,
     pub sounds: SoundsConfig,
     pub ui: UiConfig,
+    pub updates: UpdatesConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -183,6 +189,18 @@ pub struct UiConfig {
     pub indicator: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdatesConfig {
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -194,6 +212,7 @@ impl Default for Config {
             output: OutputConfig::default(),
             sounds: SoundsConfig::default(),
             ui: UiConfig::default(),
+            updates: UpdatesConfig::default(),
         }
     }
 }

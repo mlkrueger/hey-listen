@@ -121,6 +121,11 @@ impl Paster for LinuxPaster {
     }
 }
 
+/// Put text on the clipboard (for "Copy Last Dictation").
+pub fn copy_to_clipboard(text: &str) -> Result<()> {
+    copy(text, false)
+}
+
 fn copy(text: &str, primary: bool) -> Result<()> {
     let mut cmd = Command::new("wl-copy");
     cmd.args(["--type", "text/plain;charset=utf-8"]);
