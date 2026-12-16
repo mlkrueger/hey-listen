@@ -38,10 +38,8 @@ struct SettingsView: View {
         TabView {
             Form {
                 Section {
-                    Picker("Hotkey", selection: bind(\.hotkey)) {
-                        ForEach(hotkeys, id: \.self) { key in
-                            Text(keyLabel(key)).tag(key)
-                        }
+                    LabeledContent("Hotkey") {
+                        HotkeyRecorder(hotkey: bind(\.hotkey))
                     }
                     LabeledContent("Minimum hold") {
                         Stepper(
@@ -56,7 +54,9 @@ struct SettingsView: View {
                     Toggle("Play sounds", isOn: bind(\.sounds))
                 } footer: {
                     Text(
-                        "Hold the hotkey to dictate, or double-tap it for hands-free. "
+                        "Click Record and press the key or keys you want to hold, like "
+                            + "Right Option, Control + Option or Control + Space. "
+                            + "Hold the hotkey to dictate, or double-tap it for hands-free. "
                             + "Presses shorter than the minimum hold are ignored."
                     )
                     .foregroundStyle(.secondary)
@@ -180,14 +180,6 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
         }
-    }
-
-    private var hotkeys: [String] {
-        var keys = model.info?.hotkeys ?? []
-        if let current = settings?.hotkey, !keys.contains(current) {
-            keys.append(current)
-        }
-        return keys
     }
 
     private var models: [(String, String)] {

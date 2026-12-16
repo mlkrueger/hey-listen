@@ -154,6 +154,12 @@ enum Request {
     },
     Stop,
     TakeUnpasted,
+    /// Start (`on`) or abandon recording a new hotkey.
+    CaptureHotkey {
+        on: bool,
+    },
+    /// Polled while recording a hotkey.
+    CaptureStatus,
 }
 
 fn app() -> Result<Arc<App>> {
@@ -177,6 +183,7 @@ fn tick() -> Value {
             "phase": "ready",
             "state": app.indicator_state(),
             "hotkey": app.hotkey(),
+            "hotkey_label": app.hotkey_label(),
             "revision": app.revision(),
             "download": download,
             "error": app.last_error(),
@@ -199,7 +206,6 @@ fn handle(request: Request) -> Result<Value> {
                 "config_file": paths.config_file,
                 "models_dir": paths.models_dir(),
                 "log_file": log_file(),
-                "hotkeys": hotkey::HOTKEYS,
             })
         }
         Request::Stats { days } => {
@@ -236,6 +242,16 @@ fn handle(request: Request) -> Result<Value> {
             Value::Null
         }
         Request::TakeUnpasted => json!({ "text": app()?.take_unpasted() }),
+        Request::CaptureHotkey { on } => {
+            let app = app()?;
+            if on {
+                app.begin_hotkey_capture()?;
+            } else {
+                app.end_hotkey_capture();
+            }
+            serde_json::to_value(app.hotkey_capture())?
+        }
+        Request::CaptureStatus => serde_json::to_value(app()?.hotkey_capture())?,
     })
 }
 

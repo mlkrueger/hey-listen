@@ -20,6 +20,7 @@ pub type CGEventTapCallBack = extern "C" fn(
 
 // CGEventType
 pub const kCGEventKeyDown: u32 = 10;
+pub const kCGEventKeyUp: u32 = 11;
 pub const kCGEventFlagsChanged: u32 = 12;
 pub const kCGEventTapDisabledByTimeout: u32 = 0xFFFF_FFFE;
 pub const kCGEventTapDisabledByUserInput: u32 = 0xFFFF_FFFF;
@@ -28,6 +29,7 @@ pub const kCGEventTapDisabledByUserInput: u32 = 0xFFFF_FFFF;
 pub const kCGHIDEventTap: u32 = 0;
 pub const kCGSessionEventTap: u32 = 1;
 pub const kCGHeadInsertEventTap: u32 = 0;
+pub const kCGEventTapOptionDefault: u32 = 0;
 pub const kCGEventTapOptionListenOnly: u32 = 1;
 
 // CGEventField
@@ -82,7 +84,10 @@ unsafe extern "C" {
     ) -> CFRunLoopSourceRef;
     pub fn CFRunLoopGetCurrent() -> CFRunLoopRef;
     pub fn CFRunLoopAddSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
-    pub fn CFRunLoopRun();
+    pub static kCFRunLoopDefaultMode: CFStringRef;
+    pub fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source: bool) -> i32;
+    pub fn CFRunLoopRemoveSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
+    pub fn CFMachPortInvalidate(port: CFMachPortRef);
     pub fn CFRelease(cf: *const c_void);
 }
 

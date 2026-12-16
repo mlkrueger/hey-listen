@@ -25,8 +25,9 @@ pub fn default_config() -> String {
 
 const DEFAULT_CONFIG_TEMPLATE: &str = r#"# hey-listen configuration
 
-# Key to hold while speaking. Double-tap it for hands-free mode
-# (tap once more to stop). Find names with: hey-listen list-keys
+# Key to hold while speaking, or several joined with + (KEY_LEFTCTRL+KEY_LEFTALT).
+# Double-tap it for hands-free mode (tap once more to stop).
+# Find names with: hey-listen list-keys
 hotkey = "{hotkey}"
 
 # Recordings shorter than this are ignored (accidental taps).

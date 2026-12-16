@@ -12,17 +12,7 @@ struct Look {
     var pill: String?
 }
 
-/// "KEY_RIGHTALT" -> "Right Option".
-func keyLabel(_ name: String) -> String {
-    switch name {
-    case "KEY_FN": "Fn"
-    case "KEY_RIGHTALT": "Right Option"
-    case "KEY_RIGHTMETA": "Right Command"
-    case "KEY_RIGHTCTRL": "Right Control"
-    default: name
-    }
-}
-
+/// `hotkey` is the hotkey as shown to the user ("Right Option").
 func look(for state: String, hotkey: String) -> Look {
     switch state {
     case "recording":
@@ -31,7 +21,7 @@ func look(for state: String, hotkey: String) -> Look {
         Look(
             symbol: "mic.fill", alert: true, title: "Hands-free",
             status: "Listening (hands-free)",
-            pill: "Hands-free: tap \(keyLabel(hotkey)) to finish")
+            pill: "Hands-free: tap \(hotkey) to finish")
     case "processing":
         Look(symbol: "ellipsis.circle", status: "Transcribing", pill: "Transcribing…")
     case "unpasted":
@@ -93,10 +83,12 @@ final class AppModel {
     private let pill = Pill()
 
     var hotkey: String { tick.hotkey ?? "KEY_RIGHTALT" }
+    /// The hotkey as shown to the user ("Control + Space").
+    var hotkeyLabel: String { tick.hotkeyLabel ?? hotkey }
     var revision: Int { tick.revision ?? 0 }
     var ready: Bool { tick.phase == "ready" }
     var isRecording: Bool { indicator == "recording" || indicator == "locked" }
-    var look: Look { HeyListen.look(for: indicator, hotkey: hotkey) }
+    var look: Look { HeyListen.look(for: indicator, hotkey: hotkeyLabel) }
     var permissionsGranted: Bool {
         permissions.inputMonitoring && permissions.accessibility && microphone == .authorized
     }
@@ -143,7 +135,7 @@ final class AppModel {
         if state != indicator {
             indicator = state
         }
-        pill.show(state: state, text: HeyListen.look(for: state, hotkey: hotkey).pill)
+        pill.show(state: state, text: HeyListen.look(for: state, hotkey: hotkeyLabel).pill)
     }
 
     func refreshPermissions() {

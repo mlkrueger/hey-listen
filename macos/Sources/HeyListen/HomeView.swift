@@ -9,7 +9,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(
-                    "Hold \(keyLabel(model.hotkey)) to dictate. Double-tap for hands-free."
+                    "Hold \(model.hotkeyLabel) to dictate. Double-tap for hands-free."
                 )
                 .foregroundStyle(.secondary)
 

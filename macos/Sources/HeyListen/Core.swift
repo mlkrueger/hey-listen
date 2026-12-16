@@ -93,6 +93,7 @@ struct Tick: Decodable, Sendable, Equatable {
     var phase: String
     var state: String
     var hotkey: String?
+    var hotkeyLabel: String?
     var revision: Int?
     var download: Download?
     var error: String?
@@ -108,7 +109,6 @@ struct Info: Decodable, Sendable {
     let configFile: String
     let modelsDir: String
     let logFile: String?
-    let hotkeys: [String]
 }
 
 struct Entry: Decodable, Sendable, Identifiable, Equatable {
@@ -141,6 +141,15 @@ struct Stats: Decodable, Sendable, Equatable {
     let streakDays: Int
     let minutesSaved: Double
     let daily: [DayCount]
+}
+
+/// Progress of recording a new hotkey.
+struct HotkeyCapture: Decodable, Sendable {
+    let active: Bool
+    let held: String
+    let hotkey: String?
+    let label: String?
+    let error: String?
 }
 
 struct Vocabulary: Decodable, Sendable {

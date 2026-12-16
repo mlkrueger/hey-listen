@@ -13,9 +13,9 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSBox, NSBoxType, NSColor,
-    NSEventMask, NSEventType, NSFont, NSFontWeightMedium, NSImage, NSMenu, NSMenuItem, NSPanel, NSScreen, NSStatusBar,
-    NSStatusItem, NSStatusWindowLevel, NSTextField, NSTitlePosition, NSVariableStatusItemLength,
-    NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSEventMask, NSEventType, NSFont, NSFontWeightMedium, NSImage, NSMenu, NSMenuItem, NSPanel,
+    NSScreen, NSStatusBar, NSStatusItem, NSStatusWindowLevel, NSTextField, NSTitlePosition,
+    NSVariableStatusItemLength, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 
@@ -144,17 +144,6 @@ fn look(state: &str, hotkey: &str) -> Look {
     }
 }
 
-/// "KEY_RIGHTALT" -> "Right Option".
-fn key_label(name: &str) -> &str {
-    match name {
-        "KEY_FN" => "Fn",
-        "KEY_RIGHTALT" => "Right Option",
-        "KEY_RIGHTMETA" => "Right Command",
-        "KEY_RIGHTCTRL" => "Right Control",
-        other => other,
-    }
-}
-
 struct Ui {
     mtm: MainThreadMarker,
     status_item: Retained<NSStatusItem>,
@@ -261,7 +250,7 @@ impl Ui {
     }
 
     fn show(&self, state: &str, hotkey: &str) {
-        let look = look(state, key_label(hotkey));
+        let look = look(state, &crate::hotkey::label(hotkey));
         let recording = matches!(state, "recording" | "locked");
 
         if let Some(button) = self.status_item.button(self.mtm) {
@@ -276,7 +265,11 @@ impl Ui {
                     button.setTitle(&NSString::from_str(look.title));
                 }
                 // No such symbol on this macOS: fall back to text.
-                None => button.setTitle(&NSString::from_str(if recording { "● REC" } else { "hl" })),
+                None => button.setTitle(&NSString::from_str(if recording {
+                    "● REC"
+                } else {
+                    "hl"
+                })),
             }
             let red = NSColor::systemRedColor();
             button.setContentTintColor(look.alert.then_some(&*red));

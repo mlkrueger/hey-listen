@@ -252,7 +252,10 @@ impl App {
     /// The dictation that could not be pasted, for a short while after it was made.
     fn unpasted(&self) -> Option<String> {
         let mut slot = self.unpasted.lock().unwrap();
-        if slot.as_ref().is_some_and(|(_, at)| at.elapsed() > UNPASTED_NOTICE) {
+        if slot
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() > UNPASTED_NOTICE)
+        {
             *slot = None;
         }
         slot.as_ref().map(|(text, _)| text.clone())
@@ -285,6 +288,27 @@ impl App {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn hotkey(&self) -> String {
         self.cfg.lock().unwrap().hotkey.clone()
+    }
+
+    /// The hotkey as shown to the user ("Control + Space").
+    pub fn hotkey_label(&self) -> String {
+        hotkey::label(&self.cfg.lock().unwrap().hotkey)
+    }
+
+    /// Record a new hotkey from the keyboard: start, then poll `hotkey_capture`
+    /// until it reports one. Nothing is changed; apply the result with
+    /// `apply_settings`.
+    pub fn begin_hotkey_capture(&self) -> Result<()> {
+        self.stop_recording();
+        self.keys.begin_capture()
+    }
+
+    pub fn end_hotkey_capture(&self) {
+        self.keys.end_capture();
+    }
+
+    pub fn hotkey_capture(&self) -> hotkey::CaptureStatus {
+        self.keys.capture_status()
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
