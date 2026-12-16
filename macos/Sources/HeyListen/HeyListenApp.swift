@@ -16,6 +16,10 @@ struct HeyListenApp: App {
         .commands {
             // One window; "New Window" has nothing to make.
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updates.shared.check() }
+                    .disabled(!Updates.shared.canCheck)
+            }
         }
 
         SwiftUI.Settings {
@@ -102,6 +106,12 @@ private struct MenuBarMenu: View {
             openSettings()
         }
         .keyboardShortcut(",")
+        if Updates.shared.available {
+            Button(Updates.shared.updateWaiting ? "Update Available…" : "Check for Updates…") {
+                Updates.shared.check()
+            }
+            .disabled(!Updates.shared.canCheck)
+        }
         Divider()
         Button("Quit hey-listen") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
@@ -111,6 +121,15 @@ private struct MenuBarMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppModel.shared.start()
+        Updates.shared.start()
+        if LoginItem.launchedAtLogin {
+            // Started with the Mac: stay in the menu bar, no window.
+            DispatchQueue.main.async {
+                for window in NSApp.windows where window.canBecomeMain {
+                    window.close()
+                }
+            }
+        }
 
         // In the Dock only while a window is open; otherwise just the menu bar icon.
         let center = NotificationCenter.default

@@ -6,12 +6,16 @@ import PackageDescription
 let package = Package(
     name: "HeyListen",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        // In-app updates.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0")
+    ],
     targets: [
         // The C header for the Rust core's interface (src/ffi.rs).
         .target(name: "CHeyListen"),
         .executableTarget(
             name: "HeyListen",
-            dependencies: ["CHeyListen"],
+            dependencies: ["CHeyListen", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [
                 // libhey_listen.a itself is found through -L, set by build-app.sh.
                 .linkedLibrary("hey_listen"),

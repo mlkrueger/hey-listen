@@ -16,7 +16,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 540, height: 400)
+        .frame(width: 540, height: 460)
         .task(id: model.ready) { await load() }
         .task(id: settings) {
             // Save shortly after the last change.
@@ -60,6 +60,27 @@ struct SettingsView: View {
                             + "Presses shorter than the minimum hold are ignored."
                     )
                     .foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle(
+                        "Open at login",
+                        isOn: Binding(
+                            get: { LoginItem.shared.enabled },
+                            set: { LoginItem.shared.set($0) }))
+                    if let error = LoginItem.shared.error {
+                        Text(error).foregroundStyle(.red)
+                    }
+                    if Updates.shared.available {
+                        Toggle(
+                            "Check for updates automatically",
+                            isOn: Binding(
+                                get: { Updates.shared.checksAutomatically },
+                                set: { Updates.shared.checksAutomatically = $0 }))
+                        LabeledContent("Updates") {
+                            Button("Check Now…") { Updates.shared.check() }
+                                .disabled(!Updates.shared.canCheck)
+                        }
+                    }
                 }
                 status
             }

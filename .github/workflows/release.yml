@@ -52,10 +52,30 @@ jobs:
           echo "SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
       - run: macos/build-app.sh
       - run: macos/make-dmg.sh
+      - name: Write the update feed
+        # appcast.xml tells installed copies (Sparkle) about this version. The app
+        # reads it from the newest release, and only accepts a download signed
+        # with the Sparkle key.
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::SPARKLE_PRIVATE_KEY is not set; installed copies could not update."
+            exit 1
+          fi
+          mkdir dist
+          cp macos/build/*.dmg dist/
+          echo "$SPARKLE_PRIVATE_KEY" | macos/.build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+            --full-release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases" \
+            -o dist/appcast.xml dist
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: macos/build/*.dmg
+          path: |
+            dist/*.dmg
+            dist/appcast.xml
 
   linux:
     runs-on: ubuntu-24.04
@@ -91,4 +111,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --generate-notes ./*.dmg ./*.tar.gz
+            --title "$GITHUB_REF_NAME" --generate-notes ./*.dmg ./*.tar.gz ./appcast.xml

@@ -110,8 +110,9 @@ checks them.
 
 `macos/` is a native app (SwiftUI) around the same core, which it links as a static
 library and calls through `src/ffi.rs`. It has the main window (Home, History,
-Dictionary), a Settings window, the menu bar icon, the recording pill and a first-run
-checklist for the three permissions and the model download. It does not serve the
+Dictionary), a Settings window, the menu bar icon, the recording pill, a first-run
+checklist for the three permissions and the model download, "Open at login" and
+in-app updates. It does not serve the
 web dashboard.
 
 ```sh
@@ -142,12 +143,22 @@ Logs: `~/Library/Logs/hey-listen/hey-listen.log`.
   match the version in `Cargo.toml`). It builds the `.dmg` (`macos/make-dmg.sh`)
   and a Linux tarball and attaches them to a GitHub release.
 
-To sign release builds, add three repository secrets: `MACOS_CERT_P12` (the
-certificate and key exported as `.p12`, base64-encoded), `MACOS_CERT_PASSWORD`
-(the export password) and `MACOS_SIGN_IDENTITY` (the certificate's name). Without
-them the release is signed ad hoc, and updating it resets the permissions.
+Releasing a version: set `version` in `Cargo.toml`, commit, then
+`git tag v0.2.0 && git push origin main v0.2.0`.
 
-Still to do: notarized `.dmg` and updates (Sparkle), a login item, model defaults
+Installed copies update themselves through [Sparkle](https://sparkle-project.org):
+each release carries an `appcast.xml`, the app reads the newest one, and it only
+installs a download signed with the Sparkle key. The release workflow uses four
+repository secrets:
+
+- `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`: the code-signing
+  certificate (`.p12`, base64), its password and its name. Releases must always be
+  signed with the same certificate, or updating resets the app's permissions.
+- `SPARKLE_PRIVATE_KEY`: the private half of `SUPublicEDKey` in `macos/Info.plist`
+  (`generate_keys --account hey-listen -x <file>` exports it from the keychain).
+
+Still to do: a Developer ID certificate and notarization (until then, people have
+to approve the first launch under Privacy & Security > Open Anyway), model defaults
 chosen by chip and memory, an Intel/universal build, and on Linux a native window
 (GTK4 with libadwaita) and a recording indicator (GNOME has no tray and no overlay
 windows on Wayland, so a small Shell extension).

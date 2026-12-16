@@ -26,6 +26,14 @@
     <string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Updates (Sparkle): the feed is the appcast.xml attached to the newest
+         GitHub release, and updates must be signed with this key's private half. -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/mlkrueger/hey-listen-rs/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>BJdgMmOHxfIhDrjw5uxmrBuie9ve2l7wVVICimXZQA8=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>hey-listen records your voice while you hold the hotkey and turns it into text on this Mac.</string>
 </dict>

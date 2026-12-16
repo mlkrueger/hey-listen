@@ -36,20 +36,41 @@ fi
 cargo rustc --lib --release --crate-type staticlib
 
 echo "==> Swift app"
-swift build --package-path "$here" -c release -Xlinker "-L$root/target/release"
-binary="$(swift build --package-path "$here" -c release --show-bin-path)/HeyListen"
+swift build --package-path "$here" -c release -Xlinker "-L$root/target/release" \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+bin=$(swift build --package-path "$here" -c release --show-bin-path)
 
 echo "==> Bundle"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/HeyListen"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+cp "$bin/HeyListen" "$app/Contents/MacOS/HeyListen"
+# Sparkle (updates). -R keeps the framework's symlinks.
+cp -R "$bin/Sparkle.framework" "$app/Contents/Frameworks/"
 sed -e "s/__BUNDLE_ID__/$bundle_id/" -e "s/__VERSION__/$version/g" \
     "$here/Info.plist" > "$app/Contents/Info.plist"
 cp "$here"/Resources/* "$app/Contents/Resources/"
 
 echo "==> Sign ($identity)"
-codesign --force --options runtime --entitlements "$here/HeyListen.entitlements" \
+# The hardened runtime is needed for notarization, so only with a Developer ID. With
+# any other certificate it would refuse to load Sparkle, which has no team to match.
+case "$identity" in
+    "Developer ID"*) runtime="--options runtime" ;;
+    *) runtime="" ;;
+esac
+# Inside out: Sparkle's helpers, the framework, then the app.
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+# shellcheck disable=SC2086
+for item in \
+    "$sparkle/Versions/B/XPCServices/Installer.xpc" \
+    "$sparkle/Versions/B/XPCServices/Downloader.xpc" \
+    "$sparkle/Versions/B/Autoupdate" \
+    "$sparkle/Versions/B/Updater.app" \
+    "$sparkle"; do
+    codesign --force $runtime --preserve-metadata=entitlements --sign "$identity" "$item"
+done
+# shellcheck disable=SC2086
+codesign --force $runtime --entitlements "$here/HeyListen.entitlements" \
     --sign "$identity" "$app"
-codesign --verify --strict "$app"
+codesign --verify --strict --deep "$app"
 
 echo "Built $app"
