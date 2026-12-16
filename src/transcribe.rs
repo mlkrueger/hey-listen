@@ -11,6 +11,11 @@ use whisper_rs::{
 
 pub const SAMPLE_RATE: u32 = 16_000;
 
+/// Whisper imitates the style of the text it is told came before. Without this,
+/// long or rambling speech tends to come out lowercase with no punctuation.
+const STYLE_PROMPT: &str = "Hello. These are my notes, written with full punctuation \
+and capital letters. Each thought is its own sentence, and questions end with a question mark.";
+
 /// Anything that turns 16 kHz mono f32 audio into text. A trait so other engines
 /// (Parakeet, Core ML) can be added per platform later.
 pub trait Transcriber: Send {
@@ -177,7 +182,11 @@ impl Transcriber for Whisper {
     }
 
     fn set_vocabulary(&mut self, words: &[String]) {
-        self.prompt = words.join(", ");
+        self.prompt = if words.is_empty() {
+            STYLE_PROMPT.to_owned()
+        } else {
+            format!("{STYLE_PROMPT} Words used: {}.", words.join(", "))
+        };
     }
 
     fn set_language(&mut self, language: &str) {
